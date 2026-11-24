@@ -2,77 +2,92 @@
 <html lang="ru">
 <head>
   <meta charset="UTF-8" />
-  <title>USB Data Tool</title>
-  <style>
-    body { font-family: system-ui, sans-serif; padding: 24px; }
-    .status { margin-bottom: 16px; font-weight: 600; }
-    .actions { display: flex; gap: 12px; }
-    button:disabled { opacity: 0.5; cursor: not-allowed; }
-    .message { margin-top: 16px; color: #444; min-height: 20px; }
-  </style>
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>USB-SYNC — Vault</title>
+  <link rel="stylesheet" href="./styles.css" />
 </head>
 <body>
-  <div id="status" class="status">Флешка: проверка...</div>
+  <div class="app-container">
+    <!-- Окно: флешка вставлена -->
+    <section id="usbInsertedModal" class="usb-modal usb-modal--inserted" aria-live="polite">
+      <div class="usb-modal__header">
+        <h2 class="usb-modal__title">Флешка вставлена</h2>
+        <button type="button" class="btn-ghost" id="closeUsbInsertedBtn">Скрыть</button>
+      </div>
+      <p class="usb-modal__desc" id="usbInsertedText">
+        USB-накопитель подключён. Выполняется проверка контейнера...
+      </p>
+    </section>
 
-  <div class="actions">
-    <button id="btn-push" disabled>Влить данные</button>
-    <button id="btn-pull" disabled>Получить</button>
+    <!-- Окно: флешка убрана -->
+    <section id="usbRemovedModal" class="usb-modal usb-modal--removed" aria-live="polite">
+      <div class="usb-modal__header">
+        <h2 class="usb-modal__title">Флешка убрана</h2>
+        <button type="button" class="btn-ghost" id="closeUsbRemovedBtn">Скрыть</button>
+      </div>
+      <p class="usb-modal__desc" id="usbRemovedText">
+        USB-накопитель отключён. Действия с хранилищем приостановлены.
+      </p>
+    </section>
+
+    <!-- Прямоугольное уведомление о неверном пароле -->
+    <div id="wrongPasswordAlert" class="rect-alert" role="alert" aria-live="assertive">
+      <div>
+        <div class="rect-alert__title">Неверный пароль</div>
+        <div class="rect-alert__text" id="wrongPasswordText">
+          Введённый пароль не подходит к контейнеру на флешке или данные повреждены. Попробуйте ещё раз.
+        </div>
+      </div>
+      <button type="button" class="rect-alert__close" id="closeWrongPasswordBtn">Закрыть</button>
+    </div>
+
+    <!-- Окно: пароля на флешке нет, нужно ввести новый -->
+    <section id="setupPasswordModal" class="card">
+      <div class="card__badge">Новая флешка</div>
+      <h1 class="card__title">Пароля на флешке нет</h1>
+      <p class="card__desc">
+        Эта флешка ещё не инициализирована. Задайте пароль, который будет использоваться для защиты доступа к ней в дальнейшем.
+      </p>
+
+      <form id="setupPasswordForm">
+        <div class="field">
+          <label for="newPasswordInput">Придумайте пароль</label>
+          <input
+            id="newPasswordInput"
+            type="password"
+            autocomplete="new-password"
+            placeholder="Введите пароль"
+            required
+          />
+        </div>
+
+        <div class="field">
+          <label for="confirmPasswordInput">Повторите пароль</label>
+          <input
+            id="confirmPasswordInput"
+            type="password"
+            autocomplete="new-password"
+            placeholder="Введите пароль ещё раз"
+            required
+          />
+        </div>
+
+        <button type="submit" class="btn-primary">Сохранить пароль на флешку</button>
+        <div id="setupError" class="form-error"></div>
+      </form>
+    </section>
+
+    <div id="statusBox" class="status-box"></div>
+
+    <!-- Кнопки для ручной проверки состояний -->
+    <div class="dev-bar">
+      <button type="button" id="demoUsbInsertedBtn">Флешка вставлена</button>
+      <button type="button" id="demoUsbRemovedBtn">Флешка убрана</button>
+      <button type="button" id="demoWrongPassBtn">Неверный пароль</button>
+      <button type="button" id="demoSetupModalBtn">Пароля нет</button>
+    </div>
   </div>
 
-  <div id="message" class="message"></div>
-
-  <script type="module">
-    import { IsUSBConnected, PushData, PullData } from '../wailsjs/go/main/App';
-    import { EventsOn } from '../wailsjs/runtime/runtime';
-
-    const statusEl = document.getElementById('status');
-    const btnPush = document.getElementById('btn-push');
-    const btnPull = document.getElementById('btn-pull');
-    const messageEl = document.getElementById('message');
-
-    let usbConnected = false;
-    let isRunning = false;
-
-    function renderState() {
-      statusEl.textContent = usbConnected
-        ? 'Флешка: подключена'
-        : 'Флешка: не подключена';
-
-      const shouldDisable = !usbConnected || isRunning;
-      btnPush.disabled = shouldDisable;
-      btnPull.disabled = shouldDisable;
-    }
-
-    async function handleAction(actionFn, label) {
-      if (!usbConnected || isRunning) return;
-      isRunning = true;
-      messageEl.textContent = `Выполняется: ${label}...`;
-      renderState();
-
-      try {
-        await actionFn();
-        messageEl.textContent = `Успешно: ${label}`;
-      } catch (err) {
-        messageEl.textContent = `Ошибка: ${err?.message || err}`;
-      } finally {
-        isRunning = false;
-        renderState();
-      }
-    }
-
-    btnPush.addEventListener('click', () => handleAction(PushData, 'Влить данные'));
-    btnPull.addEventListener('click', () => handleAction(PullData, 'Получить'));
-
-    EventsOn('usb:status', (connected) => {
-      usbConnected = Boolean(connected);
-      if (!usbConnected && isRunning) {
-        messageEl.textContent = 'Операция прервана: флешку извлекли';
-      }
-      renderState();
-    });
-
-    usbConnected = Boolean(await IsUSBConnected());
-    renderState();
-  </script>
+  <script src="./app.js" defer></script>
 </body>
 </html>

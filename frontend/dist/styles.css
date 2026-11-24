@@ -1,0 +1,261 @@
+* {
+  box-sizing: border-box;
+  margin: 0;
+  padding: 0;
+}
+
+body {
+  font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+  background: #12151c;
+  color: #e6edf3;
+  min-height: 100vh;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 24px;
+}
+
+.app-container {
+  width: 100%;
+  max-width: 460px;
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
+/* Прямоугольное уведомление о неверном пароле */
+.rect-alert {
+  display: none;
+  border-radius: 0;
+  background: #2a1418;
+  border: 1px solid #d9485f;
+  border-left: 5px solid #ff4d6d;
+  padding: 14px 16px;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.rect-alert.is-visible {
+  display: flex;
+}
+
+.rect-alert__title {
+  font-size: 14px;
+  font-weight: 700;
+  color: #ff8fa3;
+  margin-bottom: 4px;
+}
+
+.rect-alert__text {
+  font-size: 13px;
+  color: #f4d5dc;
+  line-height: 1.4;
+}
+
+.rect-alert__close {
+  background: transparent;
+  border: 1px solid rgba(255, 143, 163, 0.4);
+  border-radius: 0;
+  color: #ff8fa3;
+  padding: 4px 10px;
+  font-size: 12px;
+  cursor: pointer;
+  flex-shrink: 0;
+}
+
+.rect-alert__close:hover {
+  background: rgba(255, 77, 109, 0.18);
+}
+
+/* Карточки и окна состояний */
+.card {
+  background: #1b202b;
+  border: 1px solid #2d3548;
+  border-radius: 8px;
+  padding: 22px;
+}
+
+.card.is-hidden {
+  display: none;
+}
+
+.usb-modal {
+  display: none;
+  background: #18202c;
+  border: 1px solid #324159;
+  border-radius: 8px;
+  padding: 18px 20px;
+}
+
+.usb-modal.is-visible {
+  display: block;
+}
+
+.usb-modal--inserted {
+  border-color: #2f7d57;
+  background: #13231c;
+}
+
+.usb-modal--removed {
+  border-color: #8f6224;
+  background: #241b11;
+}
+
+.usb-modal__header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 6px;
+}
+
+.usb-modal__title {
+  font-size: 16px;
+  font-weight: 600;
+}
+
+.usb-modal--inserted .usb-modal__title {
+  color: #8ce9b8;
+}
+
+.usb-modal--removed .usb-modal__title {
+  color: #ffd17c;
+}
+
+.usb-modal__desc {
+  font-size: 13px;
+  color: #b7c4d4;
+  line-height: 1.45;
+}
+
+.btn-ghost {
+  background: transparent;
+  border: 1px solid #3c485e;
+  color: #c5d0de;
+  border-radius: 5px;
+  padding: 4px 10px;
+  font-size: 12px;
+  cursor: pointer;
+}
+
+.btn-ghost:hover {
+  background: rgba(255, 255, 255, 0.06);
+}
+
+.card__badge {
+  display: inline-block;
+  font-size: 11px;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  color: #7cc4fa;
+  background: rgba(124, 196, 250, 0.12);
+  border: 1px solid rgba(124, 196, 250, 0.28);
+  border-radius: 4px;
+  padding: 4px 8px;
+  margin-bottom: 12px;
+}
+
+.card__title {
+  font-size: 18px;
+  font-weight: 600;
+  margin-bottom: 8px;
+}
+
+.card__desc {
+  font-size: 13px;
+  color: #9aa7b8;
+  line-height: 1.5;
+  margin-bottom: 18px;
+}
+
+.field {
+  margin-bottom: 14px;
+}
+
+.field label {
+  display: block;
+  font-size: 12px;
+  color: #c5d0de;
+  margin-bottom: 6px;
+}
+
+.field input {
+  width: 100%;
+  padding: 10px 12px;
+  font-size: 14px;
+  color: #ffffff;
+  background: #11151d;
+  border: 1px solid #364158;
+  border-radius: 6px;
+  outline: none;
+}
+
+.field input:focus {
+  border-color: #58a6ff;
+}
+
+.btn-primary {
+  width: 100%;
+  padding: 11px 14px;
+  font-size: 14px;
+  font-weight: 600;
+  color: #0b111a;
+  background: #58a6ff;
+  border: none;
+  border-radius: 6px;
+  cursor: pointer;
+}
+
+.btn-primary:hover {
+  background: #79b8ff;
+}
+
+.form-error {
+  display: none;
+  margin-top: 10px;
+  font-size: 12px;
+  color: #ff8fa3;
+}
+
+.form-error.is-visible {
+  display: block;
+}
+
+.status-box {
+  padding: 12px 14px;
+  border-radius: 6px;
+  background: #14261d;
+  border: 1px solid #2b6e4c;
+  color: #8ce9b8;
+  font-size: 13px;
+  display: none;
+}
+
+.status-box.is-visible {
+  display: block;
+}
+
+/* Вспомогательная панель для ручной проверки состояний */
+.dev-bar {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+  margin-top: 4px;
+}
+
+.dev-bar button {
+  background: transparent;
+  border: 1px dashed #3b465e;
+  color: #8b9bb0;
+  font-size: 11px;
+  padding: 5px 8px;
+  border-radius: 4px;
+  cursor: pointer;
+}
+
+.dev-bar button:hover {
+  color: #e6edf3;
+  border-color: #64769b;
+}

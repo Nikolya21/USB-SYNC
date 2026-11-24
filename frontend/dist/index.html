@@ -1,0 +1,78 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+  <meta charset="UTF-8" />
+  <title>USB Data Tool</title>
+  <style>
+    body { font-family: system-ui, sans-serif; padding: 24px; }
+    .status { margin-bottom: 16px; font-weight: 600; }
+    .actions { display: flex; gap: 12px; }
+    button:disabled { opacity: 0.5; cursor: not-allowed; }
+    .message { margin-top: 16px; color: #444; min-height: 20px; }
+  </style>
+</head>
+<body>
+  <div id="status" class="status">Флешка: проверка...</div>
+
+  <div class="actions">
+    <button id="btn-push" disabled>Влить данные</button>
+    <button id="btn-pull" disabled>Получить</button>
+  </div>
+
+  <div id="message" class="message"></div>
+
+  <script type="module">
+    import { IsUSBConnected, PushData, PullData } from '../wailsjs/go/main/App';
+    import { EventsOn } from '../wailsjs/runtime/runtime';
+
+    const statusEl = document.getElementById('status');
+    const btnPush = document.getElementById('btn-push');
+    const btnPull = document.getElementById('btn-pull');
+    const messageEl = document.getElementById('message');
+
+    let usbConnected = false;
+    let isRunning = false;
+
+    function renderState() {
+      statusEl.textContent = usbConnected
+        ? 'Флешка: подключена'
+        : 'Флешка: не подключена';
+
+      const shouldDisable = !usbConnected || isRunning;
+      btnPush.disabled = shouldDisable;
+      btnPull.disabled = shouldDisable;
+    }
+
+    async function handleAction(actionFn, label) {
+      if (!usbConnected || isRunning) return;
+      isRunning = true;
+      messageEl.textContent = `Выполняется: ${label}...`;
+      renderState();
+
+      try {
+        await actionFn();
+        messageEl.textContent = `Успешно: ${label}`;
+      } catch (err) {
+        messageEl.textContent = `Ошибка: ${err?.message || err}`;
+      } finally {
+        isRunning = false;
+        renderState();
+      }
+    }
+
+    btnPush.addEventListener('click', () => handleAction(PushData, 'Влить данные'));
+    btnPull.addEventListener('click', () => handleAction(PullData, 'Получить'));
+
+    EventsOn('usb:status', (connected) => {
+      usbConnected = Boolean(connected);
+      if (!usbConnected && isRunning) {
+        messageEl.textContent = 'Операция прервана: флешку извлекли';
+      }
+      renderState();
+    });
+
+    usbConnected = Boolean(await IsUSBConnected());
+    renderState();
+  </script>
+</body>
+</html>

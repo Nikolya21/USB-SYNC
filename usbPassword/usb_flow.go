@@ -1,4 +1,4 @@
-package main
+package usbpassword
 
 import (
 	"errors"
@@ -9,7 +9,7 @@ import (
 )
 
 const (
-	vaultFileName         = ".vault.bin"
+	VaultFileName         = ".vault.bin"
 	initPasswordFileName  = "password_init.txt"
 	checkPasswordFileName = "password_check.txt"
 )
@@ -22,7 +22,7 @@ func ProcessUSBVault(detectUSB bool, usbDrivePath string, workDir string) (*Vaul
 		return nil, errors.New("usb drive path is empty")
 	}
 
-	vaultPath := filepath.Join(usbDrivePath, vaultFileName)
+	vaultPath := filepath.Join(usbDrivePath, VaultFileName)
 
 	_, statErr := os.Stat(vaultPath)
 	vaultExists := statErr == nil
@@ -48,7 +48,7 @@ func ProcessUSBVault(detectUSB bool, usbDrivePath string, workDir string) (*Vaul
 			return nil, fmt.Errorf("failed to create vault: %w", err)
 		}
 
-		if err := writeFileAtomic(vaultPath, blob, 0o600); err != nil {
+		if err := WriteFileAtomic(vaultPath, blob, 0o600); err != nil {
 			return nil, fmt.Errorf("failed to write vault to usb: %w", err)
 		}
 
@@ -80,7 +80,7 @@ func ProcessUSBVault(detectUSB bool, usbDrivePath string, workDir string) (*Vaul
 	return payload, nil
 }
 
-func writeFileAtomic(targetPath string, data []byte, perm os.FileMode) error {
+func WriteFileAtomic(targetPath string, data []byte, perm os.FileMode) error {
 	dir := filepath.Dir(targetPath)
 	tmpFile, err := os.CreateTemp(dir, ".vault-*.tmp")
 	if err != nil {

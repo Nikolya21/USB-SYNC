@@ -6,11 +6,16 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"path/filepath"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"time"
 
 	"github.com/wailsapp/wails/v2/pkg/runtime"
+
+	"usb-sync/folders"
+	usbpassword "usb-sync/usbPassword"
 )
 
 var (
@@ -24,14 +29,35 @@ type App struct {
 	ctx          context.Context
 	cancelWatch  context.CancelFunc
 	usbConnected atomic.Bool
+	folderStore  *folders.TrackedFolderStore
 
 	mu         sync.Mutex
 	busy       bool
 	cancelTask context.CancelFunc
 }
 
-func NewApp() *App {
-	return &App{}
+func NewApp(folderStore *folders.TrackedFolderStore) *App {
+	return &App{
+		folderStore: folderStore,
+	}
+}
+
+func (a *App) IsFolderLocked() bool {
+	if a.folderStore == nil {
+		return false
+	}
+	return a.folderStore.IsLocked()
+}
+
+func (a *App) LockInitialFolder(dirPath string) (string, error) {
+	if a.folderStore == nil {
+		return "", errors.New("folderStore не инициализирован")
+	}
+	baseCtx := a.ctx
+	if baseCtx == nil {
+		baseCtx = context.Background()
+	}
+	return a.folderStore.LockInitialFolder(baseCtx, dirPath)
 }
 
 func (a *App) OnStartup(ctx context.Context) {
@@ -152,4 +178,37 @@ func (a *App) PullData() error {
 			return ErrUSBDisconnected
 		}
 	})
+}
+
+// InitVaultPassword вызывается из app.js при отправке формы нового пароля.
+func (a *App) InitVaultPassword(password string) error {
+	if strings.TrimSpace(password) == "" {
+		return errors.New("пароль не может быть пустым")
+	}
+	if !a.usbConnected.Load() {
+		return ErrUSBDisconnected
+	}
+
+	usbRoot, ok := findRemovableDriveRoot()
+	if !ok {
+		return ErrUSBDisconnected
+	}
+
+	blob, err := usbpassword.CreateVault(password, usbpassword.VaultPayload{Initialized: true})
+	if err != nil {
+		return err
+	}
+
+	vaultPath := filepath.Join(usbRoot, usbpassword.VaultFileName)
+	return usbpassword.WriteFileAtomic(vaultPath, blob, 0o600)
+}
+
+func findRemovableDriveRoot() (string, bool) {
+	for letter := 'A'; letter <= 'Z'; letter++ {
+		root := fmt.Sprintf("%c:\\", letter)
+		if getDriveType(root) == driveRemovable {
+			return root, true
+		}
+	}
+	return "", false
 }

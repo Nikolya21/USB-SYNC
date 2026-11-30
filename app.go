@@ -11,6 +11,7 @@ import (
 	"sync"
 	"sync/atomic"
 	"time"
+	pcModel "usb-sync/pcStorage"
 
 	"github.com/wailsapp/wails/v2/pkg/runtime"
 
@@ -34,6 +35,13 @@ type App struct {
 	mu         sync.Mutex
 	busy       bool
 	cancelTask context.CancelFunc
+	currentPC  *pcModel.PCInfo
+}
+
+func (a *App) getCurrentPC() *pcModel.PCInfo {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	return a.currentPC
 }
 
 func NewApp(folderStore *folders.TrackedFolderStore) *App {

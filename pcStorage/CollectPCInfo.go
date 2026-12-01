@@ -2,7 +2,11 @@
 
 package pcStorage
 
-import "fmt"
+import (
+	"fmt"
+
+	"github.com/yusufpapurcu/wmi"
+)
 
 type win32ComputerSystemProduct struct {
 	Vendor    string

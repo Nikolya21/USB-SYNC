@@ -21,15 +21,19 @@ var assets embed.FS
 
 const folderMarkerFileName = ".usb_sync_folder.json"
 
+var embeddedRootSecret string
+
 func main() {
 	cfgDir, err := os.UserConfigDir()
 	if err != nil {
 		log.Fatalf("не удалось получить директорию конфигурации: %v", err)
 	}
 
-	// TODO: вынеси корневой секрет в безопасное хранилище / конфиг или производный ключ
-	secretStr, ok := os.LookupEnv("ROOTSECRET")
-	if !ok || secretStr == "" {
+	secretStr := embeddedRootSecret
+	if secretStr == "" {
+		secretStr, _ = os.LookupEnv("ROOTSECRET")
+	}
+	if secretStr == "" {
 		log.Fatal("не задана переменная окружения ROOTSECRET")
 	}
 	rootSecret := []byte(secretStr)

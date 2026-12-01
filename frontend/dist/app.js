@@ -1,3 +1,6 @@
+const usbStatusDot = document.getElementById("usbStatusDot");
+const pcModelChip = document.getElementById("pcModelChip");
+
 const usbInsertedModal = document.getElementById("usbInsertedModal");
 const usbInsertedText = document.getElementById("usbInsertedText");
 const closeUsbInsertedBtn = document.getElementById("closeUsbInsertedBtn");
@@ -7,6 +10,7 @@ const usbRemovedText = document.getElementById("usbRemovedText");
 const closeUsbRemovedBtn = document.getElementById("closeUsbRemovedBtn");
 
 const wrongPasswordAlert = document.getElementById("wrongPasswordAlert");
+const wrongPasswordTitle = document.getElementById("wrongPasswordTitle");
 const wrongPasswordText = document.getElementById("wrongPasswordText");
 const closeWrongPasswordBtn = document.getElementById("closeWrongPasswordBtn");
 
@@ -15,46 +19,43 @@ const setupPasswordForm = document.getElementById("setupPasswordForm");
 const newPasswordInput = document.getElementById("newPasswordInput");
 const confirmPasswordInput = document.getElementById("confirmPasswordInput");
 const setupError = document.getElementById("setupError");
+
+const unlockPasswordModal = document.getElementById("unlockPasswordModal");
+const unlockPasswordForm = document.getElementById("unlockPasswordForm");
+const unlockPasswordInput = document.getElementById("unlockPasswordInput");
+const unlockError = document.getElementById("unlockError");
+
+const authorizedVaultCard = document.getElementById("authorizedVaultCard");
+const driveRootBadge = document.getElementById("driveRootBadge");
+const authorizedPcDesc = document.getElementById("authorizedPcDesc");
+const registeredPcsList = document.getElementById("registeredPcsList");
+const pushDataBtn = document.getElementById("pushDataBtn");
+const pullDataBtn = document.getElementById("pullDataBtn");
+
 const statusBox = document.getElementById("statusBox");
 
-function showUSBInserted(drivePath) {
-  usbRemovedModal.classList.remove("is-visible");
-  usbInsertedText.textContent = drivePath
-    ? `USB-накопитель (${drivePath}) подключён. Выполняется проверка контейнера...`
-    : "USB-накопитель подключён. Выполняется проверка контейнера...";
-  usbInsertedModal.classList.add("is-visible");
+const PC_ICON_SVG = `
+  <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+    <rect x="2" y="3" width="20" height="14" rx="2" ry="2"></rect>
+    <line x1="8" y1="21" x2="16" y2="21"></line>
+    <line x1="12" y1="17" x2="12" y2="21"></line>
+  </svg>
+`;
+
+function hideAllCards() {
+  setupPasswordModal.classList.add("is-hidden");
+  unlockPasswordModal.classList.add("is-hidden");
+  authorizedVaultCard.classList.add("is-hidden");
 }
 
-function hideUSBInserted() {
-  usbInsertedModal.classList.remove("is-visible");
-}
-
-function showUSBRemoved(message) {
-  usbInsertedModal.classList.remove("is-visible");
-  wrongPasswordAlert.classList.remove("is-visible");
-  setSetupModalVisible(false);
-  usbRemovedText.textContent =
-    message || "USB-накопитель отключён. Действия с хранилищем приостановлены.";
-  usbRemovedModal.classList.add("is-visible");
-}
-
-function hideUSBRemoved() {
-  usbRemovedModal.classList.remove("is-visible");
-}
-
-function showWrongPassword(message) {
-  if (message) {
-    wrongPasswordText.textContent = message;
-  }
+function showAlert(title, message) {
+  wrongPasswordTitle.textContent = title || "Ошибка";
+  wrongPasswordText.textContent = message || "Произошла неизвестная ошибка.";
   wrongPasswordAlert.classList.add("is-visible");
 }
 
-function hideWrongPassword() {
+function hideAlert() {
   wrongPasswordAlert.classList.remove("is-visible");
-}
-
-function setSetupModalVisible(visible) {
-  setupPasswordModal.classList.toggle("is-hidden", !visible);
 }
 
 function showStatus(text) {
@@ -62,81 +63,243 @@ function showStatus(text) {
   statusBox.classList.add("is-visible");
 }
 
-function showSetupError(msg) {
-  setupError.textContent = msg;
-  setupError.classList.add("is-visible");
+function hideStatus() {
+  statusBox.textContent = "";
+  statusBox.classList.remove("is-visible");
 }
 
-function clearSetupError() {
-  setupError.textContent = "";
-  setupError.classList.remove("is-visible");
+function setInlineError(el, msg) {
+  if (!msg) {
+    el.textContent = "";
+    el.classList.remove("is-visible");
+    return;
+  }
+  el.textContent = msg;
+  el.classList.add("is-visible");
 }
 
-closeUsbInsertedBtn.addEventListener("click", hideUSBInserted);
-closeUsbRemovedBtn.addEventListener("click", hideUSBRemoved);
-closeWrongPasswordBtn.addEventListener("click", hideWrongPassword);
+function renderRegisteredPCs(pcs) {
+  registeredPcsList.innerHTML = "";
+  const list = Array.isArray(pcs) ? pcs : [];
+
+  if (list.length === 0) {
+    const empty = document.createElement("div");
+    empty.className = "pc-item__meta";
+    empty.textContent = "Список зарегистрированных устройств пуст.";
+    registeredPcsList.appendChild(empty);
+    return;
+  }
+
+  for (const pc of list) {
+    const item = document.createElement("div");
+    item.className = pc.is_current ? "pc-item pc-item--current" : "pc-item";
+
+    const iconWrap = document.createElement("div");
+    iconWrap.className = "pc-item__icon";
+    iconWrap.innerHTML = PC_ICON_SVG;
+
+    const body = document.createElement("div");
+    body.className = "pc-item__body";
+
+    const header = document.createElement("div");
+    header.className = "pc-item__header";
+
+    const name = document.createElement("div");
+    name.className = "pc-item__name";
+    name.textContent = pc.model || "Неизвестный ПК";
+    header.appendChild(name);
+
+    if (pc.is_current) {
+      const badge = document.createElement("span");
+      badge.className = "pc-item__badge";
+      badge.textContent = "Этот ПК";
+      header.appendChild(badge);
+    }
+
+    const folderMeta = document.createElement("div");
+    folderMeta.className = "pc-item__meta";
+    folderMeta.textContent = pc.folder_path
+        ? `Папка: ${pc.folder_path}`
+        : "Папка синхронизации ещё не привязана";
+
+    const hwidMeta = document.createElement("div");
+    hwidMeta.className = "pc-item__hwid";
+    const shortHwid = pc.hwid ? `${pc.hwid.slice(0, 8)}…${pc.hwid.slice(-8)}` : "";
+    hwidMeta.textContent = shortHwid ? `HWID: ${shortHwid}` : "";
+
+    body.appendChild(header);
+    body.appendChild(folderMeta);
+    if (shortHwid) {
+      body.appendChild(hwidMeta);
+    }
+
+    item.appendChild(iconWrap);
+    item.appendChild(body);
+    registeredPcsList.appendChild(item);
+  }
+}
+
+function applyAuthState(state) {
+  if (!state) return;
+
+  if (state.pc_model) {
+    pcModelChip.textContent = state.pc_model;
+  }
+
+  usbStatusDot.classList.toggle("is-online", Boolean(state.connected));
+  hideAllCards();
+
+  if (!state.connected || state.status === "disconnected") {
+    usbInsertedModal.classList.remove("is-visible");
+    hideAlert();
+    hideStatus();
+    usbRemovedText.textContent =
+        "USB-накопитель отключён. Действия с хранилищем приостановлены.";
+    usbRemovedModal.classList.add("is-visible");
+    return;
+  }
+
+  usbRemovedModal.classList.remove("is-visible");
+  const driveSuffix = state.drive_root ? ` (${state.drive_root})` : "";
+  usbInsertedText.textContent = `USB-накопитель${driveSuffix} подключён.`;
+  usbInsertedModal.classList.add("is-visible");
+
+  if (state.status === "uninitialized") {
+    hideAlert();
+    setupPasswordModal.classList.remove("is-hidden");
+    return;
+  }
+
+  if (state.status === "password_required") {
+    hideAlert();
+    unlockPasswordModal.classList.remove("is-hidden");
+    return;
+  }
+
+  if (state.status === "authorized") {
+    hideAlert();
+    driveRootBadge.textContent = state.drive_root || "USB";
+    const count = Array.isArray(state.registered_pcs) ? state.registered_pcs.length : 0;
+    authorizedPcDesc.textContent = `В ленте накопителя записано устройств: ${count}. Ввод пароля не требуется.`;
+    renderRegisteredPCs(state.registered_pcs);
+    authorizedVaultCard.classList.remove("is-hidden");
+    return;
+  }
+
+  if (state.status === "error") {
+    showAlert("Ошибка проверки флешки", state.error || "Файл контейнера повреждён.");
+  }
+}
+
+closeUsbInsertedBtn.addEventListener("click", () => {
+  usbInsertedModal.classList.remove("is-visible");
+});
+
+closeUsbRemovedBtn.addEventListener("click", () => {
+  usbRemovedModal.classList.remove("is-visible");
+});
+
+closeWrongPasswordBtn.addEventListener("click", hideAlert);
 
 setupPasswordForm.addEventListener("submit", async (event) => {
   event.preventDefault();
-  clearSetupError();
-  hideWrongPassword();
+  setInlineError(setupError, "");
+  hideAlert();
 
   const pass1 = newPasswordInput.value;
   const pass2 = confirmPasswordInput.value;
 
-  if (!pass1) {
-    showSetupError("Пароль не может быть пустым.");
+  if (!pass1 || !pass1.trim()) {
+    setInlineError(setupError, "Пароль не может быть пустым.");
     return;
   }
   if (pass1 !== pass2) {
-    showSetupError("Пароли не совпадают.");
+    setInlineError(setupError, "Пароли не совпадают.");
     return;
   }
 
   try {
-    if (
-      window.go &&
-      window.go.main &&
-      typeof window.go.main.App.InitVaultPassword === "function"
-    ) {
-      await window.go.main.App.InitVaultPassword(pass1);
-    }
-
+    await window.go.main.App.InitVaultPassword(pass1);
     newPasswordInput.value = "";
     confirmPasswordInput.value = "";
-    setSetupModalVisible(false);
-    showStatus("Пароль задан и контейнер на флешке создан.");
+    showStatus("Мастер-пароль задан, текущий ПК записан в ленту.");
   } catch (err) {
-    showSetupError(String(err || "Не удалось сохранить пароль."));
+    setInlineError(setupError, String(err));
   }
 });
 
-// Демо-кнопки для быстрой проверки состояний
-document.getElementById("demoUsbInsertedBtn").addEventListener("click", () => {
-  showUSBInserted("E:\\");
+unlockPasswordForm.addEventListener("submit", async (event) => {
+  event.preventDefault();
+  setInlineError(unlockError, "");
+  hideAlert();
+
+  const pass = unlockPasswordInput.value;
+  if (!pass || !pass.trim()) {
+    setInlineError(unlockError, "Введите мастер-пароль.");
+    return;
+  }
+
+  try {
+    await window.go.main.App.AuthorizeCurrentPC(pass);
+    unlockPasswordInput.value = "";
+    showStatus("ПК успешно авторизован и сохранён на флешке.");
+  } catch (err) {
+    const msg = String(err);
+    setInlineError(unlockError, msg);
+    showAlert("Неверный мастер-пароль", msg);
+  }
 });
 
-document.getElementById("demoUsbRemovedBtn").addEventListener("click", () => {
-  showUSBRemoved();
+async function runSyncAction(btn, actionFn, successMsg) {
+  hideAlert();
+  hideStatus();
+  btn.disabled = true;
+  try {
+    await actionFn();
+    showStatus(successMsg);
+  } catch (err) {
+    showAlert("Ошибка операции", String(err));
+  } finally {
+    btn.disabled = false;
+  }
+}
+
+pushDataBtn.addEventListener("click", () => {
+  runSyncAction(
+      pushDataBtn,
+      () => window.go.main.App.PushData(),
+      "Данные успешно залиты на флешку."
+  );
 });
 
-document.getElementById("demoWrongPassBtn").addEventListener("click", () => {
-  showWrongPassword();
+pullDataBtn.addEventListener("click", () => {
+  runSyncAction(
+      pullDataBtn,
+      () => window.go.main.App.PullData(),
+      "Данные успешно получены с флешки."
+  );
 });
 
-document.getElementById("demoSetupModalBtn").addEventListener("click", () => {
-  statusBox.classList.remove("is-visible");
-  hideUSBRemoved();
-  setSetupModalVisible(true);
-});
+async function initWailsBindings() {
+  if (window.runtime && typeof window.runtime.EventsOn === "function") {
+    window.runtime.EventsOn("usb:auth_status", (state) => {
+      applyAuthState(state);
+    });
+  }
 
-window.vaultUI = {
-  showUSBInserted,
-  hideUSBInserted,
-  showUSBRemoved,
-  hideUSBRemoved,
-  showWrongPassword,
-  hideWrongPassword,
-  setSetupModalVisible,
-  showStatus,
-};
+  if (
+      window.go &&
+      window.go.main &&
+      window.go.main.App &&
+      typeof window.go.main.App.GetUSBAuthState === "function"
+  ) {
+    try {
+      const initialState = await window.go.main.App.GetUSBAuthState();
+      applyAuthState(initialState);
+    } catch (err) {
+      showAlert("Ошибка инициализации", String(err));
+    }
+  }
+}
+
+document.addEventListener("DOMContentLoaded", initWailsBindings);

@@ -4,90 +4,114 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>USB-SYNC — Vault</title>
-  <link rel="stylesheet" href="./styles.css" />
+  <link rel="stylesheet" href="styles.css" />
 </head>
 <body>
-  <div class="app-container">
-    <!-- Окно: флешка вставлена -->
-    <section id="usbInsertedModal" class="usb-modal usb-modal--inserted" aria-live="polite">
-      <div class="usb-modal__header">
-        <h2 class="usb-modal__title">Флешка вставлена</h2>
-        <button type="button" class="btn-ghost" id="closeUsbInsertedBtn">Скрыть</button>
-      </div>
-      <p class="usb-modal__desc" id="usbInsertedText">
-        USB-накопитель подключён. Выполняется проверка контейнера...
-      </p>
-    </section>
-
-    <!-- Окно: флешка убрана -->
-    <section id="usbRemovedModal" class="usb-modal usb-modal--removed" aria-live="polite">
-      <div class="usb-modal__header">
-        <h2 class="usb-modal__title">Флешка убрана</h2>
-        <button type="button" class="btn-ghost" id="closeUsbRemovedBtn">Скрыть</button>
-      </div>
-      <p class="usb-modal__desc" id="usbRemovedText">
-        USB-накопитель отключён. Действия с хранилищем приостановлены.
-      </p>
-    </section>
-
-    <!-- Прямоугольное уведомление о неверном пароле -->
-    <div id="wrongPasswordAlert" class="rect-alert" role="alert" aria-live="assertive">
-      <div>
-        <div class="rect-alert__title">Неверный пароль</div>
-        <div class="rect-alert__text" id="wrongPasswordText">
-          Введённый пароль не подходит к контейнеру на флешке или данные повреждены. Попробуйте ещё раз.
-        </div>
-      </div>
-      <button type="button" class="rect-alert__close" id="closeWrongPasswordBtn">Закрыть</button>
+<main class="app-container">
+  <!-- Верхняя шапка со статусом подключения -->
+  <header class="top-bar">
+    <div class="brand">
+      <span class="brand__dot" id="usbStatusDot"></span>
+      <span class="brand__name">USB-SYNC</span>
     </div>
+    <span class="pc-chip" id="pcModelChip">Определение ПК...</span>
+  </header>
 
-    <!-- Окно: пароля на флешке нет, нужно ввести новый -->
-    <section id="setupPasswordModal" class="card">
-      <div class="card__badge">Новая флешка</div>
-      <h1 class="card__title">Пароля на флешке нет</h1>
-      <p class="card__desc">
-        Эта флешка ещё не инициализирована. Задайте пароль, который будет использоваться для защиты доступа к ней в дальнейшем.
-      </p>
-
-      <form id="setupPasswordForm">
-        <div class="field">
-          <label for="newPasswordInput">Придумайте пароль</label>
-          <input
-            id="newPasswordInput"
-            type="password"
-            autocomplete="new-password"
-            placeholder="Введите пароль"
-            required
-          />
-        </div>
-
-        <div class="field">
-          <label for="confirmPasswordInput">Повторите пароль</label>
-          <input
-            id="confirmPasswordInput"
-            type="password"
-            autocomplete="new-password"
-            placeholder="Введите пароль ещё раз"
-            required
-          />
-        </div>
-
-        <button type="submit" class="btn-primary">Сохранить пароль на флешку</button>
-        <div id="setupError" class="form-error"></div>
-      </form>
-    </section>
-
-    <div id="statusBox" class="status-box"></div>
-
-    <!-- Кнопки для ручной проверки состояний -->
-    <div class="dev-bar">
-      <button type="button" id="demoUsbInsertedBtn">Флешка вставлена</button>
-      <button type="button" id="demoUsbRemovedBtn">Флешка убрана</button>
-      <button type="button" id="demoWrongPassBtn">Неверный пароль</button>
-      <button type="button" id="demoSetupModalBtn">Пароля нет</button>
+  <!-- Прямоугольное уведомление об ошибке / неверном пароле -->
+  <div id="wrongPasswordAlert" class="rect-alert" role="alert">
+    <div>
+      <div class="rect-alert__title" id="wrongPasswordTitle">Ошибка авторизации</div>
+      <div class="rect-alert__text" id="wrongPasswordText">
+        Введённый пароль не подходит к контейнеру на флешке или данные повреждены.
+      </div>
     </div>
+    <button type="button" id="closeWrongPasswordBtn" class="rect-alert__close">Закрыть</button>
   </div>
 
-  <script src="./app.js" defer></script>
+  <!-- Уведомление: флешка вставлена -->
+  <section id="usbInsertedModal" class="usb-modal usb-modal--inserted">
+    <div class="usb-modal__header">
+      <h2 class="usb-modal__title">Флешка подключена</h2>
+      <button type="button" id="closeUsbInsertedBtn" class="btn-ghost">Скрыть</button>
+    </div>
+    <p id="usbInsertedText" class="usb-modal__desc">
+      USB-накопитель подключён. Выполняется проверка ленты авторизации...
+    </p>
+  </section>
+
+  <!-- Уведомление: флешка убрана -->
+  <section id="usbRemovedModal" class="usb-modal usb-modal--removed is-visible">
+    <div class="usb-modal__header">
+      <h2 class="usb-modal__title">Флешка не подключена</h2>
+      <button type="button" id="closeUsbRemovedBtn" class="btn-ghost">Скрыть</button>
+    </div>
+    <p id="usbRemovedText" class="usb-modal__desc">
+      Вставьте USB-накопитель для проверки доступа и синхронизации данных.
+    </p>
+  </section>
+
+  <!-- Окно 1: Новая флешка (задание мастер-пароля) -->
+  <section id="setupPasswordModal" class="card is-hidden">
+    <span class="card__badge">Новая флешка</span>
+    <h1 class="card__title">Мастер-пароль не задан</h1>
+    <p class="card__desc">
+      Эта флешка ещё не инициализирована. Придумайте мастер-пароль — текущий компьютер будет автоматически добавлен в доверенную ленту.
+    </p>
+
+    <form id="setupPasswordForm">
+      <div class="field">
+        <label for="newPasswordInput">Придумайте мастер-пароль</label>
+        <input type="password" id="newPasswordInput" placeholder="Введите пароль" autocomplete="new-password" />
+      </div>
+      <div class="field">
+        <label for="confirmPasswordInput">Повторите мастер-пароль</label>
+        <input type="password" id="confirmPasswordInput" placeholder="Повторите пароль" autocomplete="new-password" />
+      </div>
+      <button type="submit" class="btn-primary">Создать контейнер и привязать ПК</button>
+      <div id="setupError" class="form-error"></div>
+    </form>
+  </section>
+
+  <!-- Окно 2: Незнакомый ПК (ввод мастер-пароля) -->
+  <section id="unlockPasswordModal" class="card is-hidden">
+    <span class="card__badge card__badge--warn">Незнакомый ПК</span>
+    <h1 class="card__title">Требуется мастер-пароль</h1>
+    <p class="card__desc">
+      Этот компьютер отсутствует в ленте флешки. Введите мастер-пароль один раз, чтобы авторизовать устройство.
+    </p>
+
+    <form id="unlockPasswordForm">
+      <div class="field">
+        <label for="unlockPasswordInput">Мастер-пароль флешки</label>
+        <input type="password" id="unlockPasswordInput" placeholder="Введите мастер-пароль" autocomplete="current-password" />
+      </div>
+      <button type="submit" class="btn-primary">Авторизовать этот ПК</button>
+      <div id="unlockError" class="form-error"></div>
+    </form>
+  </section>
+
+  <!-- Окно 3: ПК авторизован + список всех привязанных ПК на этой флешке -->
+  <section id="authorizedVaultCard" class="card is-hidden">
+    <div class="card__top-row">
+      <span class="card__badge card__badge--ok">Доступ открыт</span>
+      <span class="drive-pill" id="driveRootBadge">USB</span>
+    </div>
+    <h1 class="card__title">Зарегистрированные ПК на флешке</h1>
+    <p class="card__desc" id="authorizedPcDesc">
+      Устройства, имеющие доступ к данным этого накопителя:
+    </p>
+
+    <div id="registeredPcsList" class="pc-list"></div>
+
+    <div class="actions-row">
+      <button type="button" id="pushDataBtn" class="btn-primary">Влить данные</button>
+      <button type="button" id="pullDataBtn" class="btn-secondary">Получить</button>
+    </div>
+  </section>
+
+  <div id="statusBox" class="status-box"></div>
+</main>
+
+<script src="app.js"></script>
 </body>
 </html>

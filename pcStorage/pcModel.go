@@ -12,7 +12,8 @@ type PCInfo struct {
 	SKU          string `json:"sku,omitempty"`
 	Family       string `json:"family,omitempty"`
 
-	Fingerprint     string `json:"fingerprint"`
+	Fingerprint     string   `json:"fingerprint"`
+	RawFingerprint  [16]byte `json:"-"`
 	systemUUID      string
 	baseboardSerial string
 	processorSerial string
@@ -43,13 +44,14 @@ func NewPCInfo(
 	baseboardSerial string,
 	processorSerial string,
 ) *PCInfo {
-	fp, _ := ComputeHardwareFingerprint(systemUUID, baseboardSerial, processorSerial)
+	fp, rawFP := ComputeHardwareFingerprint(systemUUID, baseboardSerial, processorSerial)
 	return &PCInfo{
 		Manufacturer:    strings.TrimSpace(manufacturer),
 		ProductName:     strings.TrimSpace(productName),
 		SKU:             strings.TrimSpace(sku),
 		Family:          strings.TrimSpace(family),
 		Fingerprint:     fp,
+		RawFingerprint:  rawFP,
 		systemUUID:      strings.TrimSpace(systemUUID),
 		baseboardSerial: strings.TrimSpace(baseboardSerial),
 		processorSerial: strings.TrimSpace(processorSerial),

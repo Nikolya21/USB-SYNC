@@ -6,7 +6,7 @@
 
 body {
   font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
-  background: #12151c;
+  background: #0f131a;
   color: #e6edf3;
   min-height: 100vh;
   display: flex;
@@ -17,13 +17,58 @@ body {
 
 .app-container {
   width: 100%;
-  max-width: 460px;
+  max-width: 520px;
   display: flex;
   flex-direction: column;
-  gap: 16px;
+  gap: 14px;
 }
 
-/* Прямоугольное уведомление о неверном пароле */
+.top-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  background: #161b26;
+  border: 1px solid #263042;
+  border-radius: 8px;
+  padding: 12px 16px;
+}
+
+.brand {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.brand__dot {
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  background: #6e7b91;
+  transition: background 0.2s ease, box-shadow 0.2s ease;
+}
+
+.brand__dot.is-online {
+  background: #3fb950;
+  box-shadow: 0 0 8px rgba(63, 185, 80, 0.6);
+}
+
+.brand__name {
+  font-size: 13px;
+  font-weight: 700;
+  letter-spacing: 0.05em;
+  color: #f0f6fc;
+}
+
+.pc-chip {
+  font-size: 12px;
+  color: #8b9bb0;
+  max-width: 280px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+/* Прямоугольное уведомление об ошибке */
 .rect-alert {
   display: none;
   border-radius: 0;
@@ -68,24 +113,13 @@ body {
   background: rgba(255, 77, 109, 0.18);
 }
 
-/* Карточки и окна состояний */
-.card {
-  background: #1b202b;
-  border: 1px solid #2d3548;
-  border-radius: 8px;
-  padding: 22px;
-}
-
-.card.is-hidden {
-  display: none;
-}
-
+/* Баннеры подключения/отключения флешки */
 .usb-modal {
   display: none;
   background: #18202c;
   border: 1px solid #324159;
   border-radius: 8px;
-  padding: 18px 20px;
+  padding: 16px 18px;
 }
 
 .usb-modal.is-visible {
@@ -111,7 +145,7 @@ body {
 }
 
 .usb-modal__title {
-  font-size: 16px;
+  font-size: 15px;
   font-weight: 600;
 }
 
@@ -143,6 +177,25 @@ body {
   background: rgba(255, 255, 255, 0.06);
 }
 
+/* Карточки */
+.card {
+  background: #181e29;
+  border: 1px solid #2b3447;
+  border-radius: 8px;
+  padding: 22px;
+}
+
+.card.is-hidden {
+  display: none;
+}
+
+.card__top-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 12px;
+}
+
 .card__badge {
   display: inline-block;
   font-size: 11px;
@@ -154,22 +207,138 @@ body {
   border: 1px solid rgba(124, 196, 250, 0.28);
   border-radius: 4px;
   padding: 4px 8px;
-  margin-bottom: 12px;
+}
+
+.card__badge--warn {
+  color: #ffd17c;
+  background: rgba(255, 209, 124, 0.12);
+  border-color: rgba(255, 209, 124, 0.3);
+}
+
+.card__badge--ok {
+  color: #8ce9b8;
+  background: rgba(140, 233, 184, 0.12);
+  border-color: rgba(140, 233, 184, 0.3);
+}
+
+.drive-pill {
+  font-size: 12px;
+  font-weight: 600;
+  color: #9aa7b8;
+  background: #111620;
+  border: 1px solid #2d374b;
+  border-radius: 4px;
+  padding: 3px 8px;
 }
 
 .card__title {
   font-size: 18px;
   font-weight: 600;
-  margin-bottom: 8px;
+  margin-bottom: 6px;
 }
 
 .card__desc {
   font-size: 13px;
   color: #9aa7b8;
   line-height: 1.5;
-  margin-bottom: 18px;
+  margin-bottom: 16px;
 }
 
+/* Список зарегистрированных ПК с картинкой */
+.pc-list {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  margin-bottom: 18px;
+  max-height: 260px;
+  overflow-y: auto;
+}
+
+.pc-item {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  background: #121721;
+  border: 1px solid #2a3346;
+  border-radius: 8px;
+  padding: 12px 14px;
+  transition: border-color 0.15s ease;
+}
+
+.pc-item--current {
+  border-color: #2f7d57;
+  background: #131f1b;
+}
+
+.pc-item__icon {
+  width: 44px;
+  height: 44px;
+  border-radius: 8px;
+  background: #1b2333;
+  border: 1px solid #303c54;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  color: #7cc4fa;
+}
+
+.pc-item--current .pc-item__icon {
+  background: rgba(63, 185, 80, 0.14);
+  border-color: rgba(63, 185, 80, 0.35);
+  color: #8ce9b8;
+}
+
+.pc-item__body {
+  min-width: 0;
+  flex: 1;
+}
+
+.pc-item__header {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 4px;
+}
+
+.pc-item__name {
+  font-size: 14px;
+  font-weight: 600;
+  color: #f0f6fc;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.pc-item__badge {
+  font-size: 10px;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: #8ce9b8;
+  background: rgba(63, 185, 80, 0.16);
+  border: 1px solid rgba(63, 185, 80, 0.35);
+  border-radius: 4px;
+  padding: 2px 6px;
+  flex-shrink: 0;
+}
+
+.pc-item__meta {
+  font-size: 12px;
+  color: #8b9bb0;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.pc-item__hwid {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 11px;
+  color: #64748b;
+  margin-top: 2px;
+}
+
+/* Поля ввода и кнопки */
 .field {
   margin-bottom: 14px;
 }
@@ -186,7 +355,7 @@ body {
   padding: 10px 12px;
   font-size: 14px;
   color: #ffffff;
-  background: #11151d;
+  background: #10141c;
   border: 1px solid #364158;
   border-radius: 6px;
   outline: none;
@@ -196,20 +365,47 @@ body {
   border-color: #58a6ff;
 }
 
-.btn-primary {
+.actions-row {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 10px;
+}
+
+.btn-primary,
+.btn-secondary {
   width: 100%;
   padding: 11px 14px;
   font-size: 14px;
   font-weight: 600;
-  color: #0b111a;
-  background: #58a6ff;
-  border: none;
   border-radius: 6px;
   cursor: pointer;
+  border: none;
+  transition: opacity 0.15s ease, background 0.15s ease;
+}
+
+.btn-primary {
+  color: #0b111a;
+  background: #58a6ff;
 }
 
 .btn-primary:hover {
   background: #79b8ff;
+}
+
+.btn-secondary {
+  color: #e6edf3;
+  background: #242d3d;
+  border: 1px solid #38445c;
+}
+
+.btn-secondary:hover {
+  background: #2e394d;
+}
+
+.btn-primary:disabled,
+.btn-secondary:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
 }
 
 .form-error {
@@ -235,27 +431,4 @@ body {
 
 .status-box.is-visible {
   display: block;
-}
-
-/* Вспомогательная панель для ручной проверки состояний */
-.dev-bar {
-  display: flex;
-  gap: 8px;
-  flex-wrap: wrap;
-  margin-top: 4px;
-}
-
-.dev-bar button {
-  background: transparent;
-  border: 1px dashed #3b465e;
-  color: #8b9bb0;
-  font-size: 11px;
-  padding: 5px 8px;
-  border-radius: 4px;
-  cursor: pointer;
-}
-
-.dev-bar button:hover {
-  color: #e6edf3;
-  border-color: #64769b;
 }

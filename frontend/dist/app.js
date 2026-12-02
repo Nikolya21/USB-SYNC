@@ -29,6 +29,13 @@ const authorizedVaultCard = document.getElementById("authorizedVaultCard");
 const driveRootBadge = document.getElementById("driveRootBadge");
 const authorizedPcDesc = document.getElementById("authorizedPcDesc");
 const registeredPcsList = document.getElementById("registeredPcsList");
+
+const folderUnlinkedState = document.getElementById("folderUnlinkedState");
+const folderLinkedState = document.getElementById("folderLinkedState");
+const selectFolderBtn = document.getElementById("selectFolderBtn");
+const linkedLocalPath = document.getElementById("linkedLocalPath");
+const linkedUsbPath = document.getElementById("linkedUsbPath");
+
 const pushDataBtn = document.getElementById("pushDataBtn");
 const pullDataBtn = document.getElementById("pullDataBtn");
 
@@ -76,6 +83,40 @@ function setInlineError(el, msg) {
   }
   el.textContent = msg;
   el.classList.add("is-visible");
+}
+
+function applyFolderLinkInfo(info) {
+  const isLocked = Boolean(info && info.locked);
+
+  folderUnlinkedState.classList.toggle("is-hidden", isLocked);
+  folderLinkedState.classList.toggle("is-hidden", !isLocked);
+
+  pushDataBtn.disabled = !isLocked;
+  pullDataBtn.disabled = !isLocked;
+
+  if (isLocked) {
+    linkedLocalPath.textContent = info.local_path || "—";
+    linkedUsbPath.textContent = info.usb_folder_path || "—";
+  } else {
+    linkedLocalPath.textContent = "—";
+    linkedUsbPath.textContent = "—";
+  }
+}
+
+async function syncFolderLinkState() {
+  if (
+      window.go &&
+      window.go.main &&
+      window.go.main.App &&
+      typeof window.go.main.App.GetFolderLinkInfo === "function"
+  ) {
+    try {
+      const info = await window.go.main.App.GetFolderLinkInfo();
+      applyFolderLinkInfo(info);
+    } catch (err) {
+      showAlert("Ошибка проверки папки", String(err));
+    }
+  }
 }
 
 function renderRegisteredPCs(pcs) {
@@ -139,7 +180,7 @@ function renderRegisteredPCs(pcs) {
   }
 }
 
-function applyAuthState(state) {
+async function applyAuthState(state) {
   if (!state) return;
 
   if (state.pc_model) {
@@ -183,6 +224,7 @@ function applyAuthState(state) {
     authorizedPcDesc.textContent = `В ленте накопителя записано устройств: ${count}. Ввод пароля не требуется.`;
     renderRegisteredPCs(state.registered_pcs);
     authorizedVaultCard.classList.remove("is-hidden");
+    await syncFolderLinkState();
     return;
   }
 
@@ -201,6 +243,27 @@ closeUsbRemovedBtn.addEventListener("click", () => {
 
 closeWrongPasswordBtn.addEventListener("click", hideAlert);
 
+// Выбор локальной папки на ПК и привязка её к папке на флешке
+selectFolderBtn.addEventListener("click", async () => {
+  hideAlert();
+  hideStatus();
+  selectFolderBtn.disabled = true;
+
+  try {
+    const info = await window.go.main.App.SelectAndLockFolder();
+    applyFolderLinkInfo(info);
+    showStatus("Папка на ПК зафиксирована и связана с директорией на флешке.");
+  } catch (err) {
+    const msg = String(err);
+    if (!msg.includes("отменён")) {
+      showAlert("Не удалось привязать папку", msg);
+    }
+  } finally {
+    selectFolderBtn.disabled = false;
+  }
+});
+
+// 1. Создание мастер-пароля на новой флешке
 setupPasswordForm.addEventListener("submit", async (event) => {
   event.preventDefault();
   setInlineError(setupError, "");
@@ -222,12 +285,13 @@ setupPasswordForm.addEventListener("submit", async (event) => {
     await window.go.main.App.InitVaultPassword(pass1);
     newPasswordInput.value = "";
     confirmPasswordInput.value = "";
-    showStatus("Мастер-пароль задан, текущий ПК записан в ленту.");
+    showStatus("Мастер-пароль задан. Теперь выберите папку на ПК для отслеживания.");
   } catch (err) {
     setInlineError(setupError, String(err));
   }
 });
 
+// 2. Ввод мастер-пароля на незнакомом ПК
 unlockPasswordForm.addEventListener("submit", async (event) => {
   event.preventDefault();
   setInlineError(unlockError, "");
@@ -250,6 +314,7 @@ unlockPasswordForm.addEventListener("submit", async (event) => {
   }
 });
 
+// 3. Кнопки синхронизации
 async function runSyncAction(btn, actionFn, successMsg) {
   hideAlert();
   hideStatus();
@@ -295,7 +360,7 @@ async function initWailsBindings() {
   ) {
     try {
       const initialState = await window.go.main.App.GetUSBAuthState();
-      applyAuthState(initialState);
+      await applyAuthState(initialState);
     } catch (err) {
       showAlert("Ошибка инициализации", String(err));
     }
@@ -303,3 +368,5 @@ async function initWailsBindings() {
 }
 
 document.addEventListener("DOMContentLoaded", initWailsBindings);
+
+

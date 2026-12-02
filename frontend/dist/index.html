@@ -90,13 +90,44 @@
     </form>
   </section>
 
-  <!-- Окно 3: ПК авторизован + список всех привязанных ПК на этой флешке -->
+  <!-- Окно 3: ПК авторизован + привязка папки + список зарегистрированных ПК -->
   <section id="authorizedVaultCard" class="card is-hidden">
     <div class="card__top-row">
       <span class="card__badge card__badge--ok">Доступ открыт</span>
       <span class="drive-pill" id="driveRootBadge">USB</span>
     </div>
-    <h1 class="card__title">Зарегистрированные ПК на флешке</h1>
+
+    <!-- Блок выбора/отображения отслеживаемой папки -->
+    <div id="folderLinkBox" class="folder-box">
+      <div id="folderUnlinkedState" class="folder-box__unlinked">
+        <div class="folder-box__title">Отслеживаемая папка не выбрана</div>
+        <p class="folder-box__desc">
+          Выберите папку на этом ПК, чтобы связать её с хранилищем на флешке и отслеживать изменения.
+        </p>
+        <button type="button" id="selectFolderBtn" class="btn-primary">
+          Выбрать папку для отслеживания
+        </button>
+      </div>
+
+      <div id="folderLinkedState" class="folder-box__linked is-hidden">
+        <div class="folder-box__header">
+          <span class="folder-box__title">Папка привязана и отслеживается</span>
+          <span class="folder-box__tag">Связь активна</span>
+        </div>
+        <div class="folder-route">
+          <div class="folder-route__row">
+            <span class="folder-route__label">На ПК:</span>
+            <span class="folder-route__path" id="linkedLocalPath">—</span>
+          </div>
+          <div class="folder-route__row">
+            <span class="folder-route__label">На флешке:</span>
+            <span class="folder-route__path" id="linkedUsbPath">—</span>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <h2 class="section-subtitle">Зарегистрированные ПК на флешке</h2>
     <p class="card__desc" id="authorizedPcDesc">
       Устройства, имеющие доступ к данным этого накопителя:
     </p>

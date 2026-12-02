@@ -13,6 +13,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"strings"
 	"sync"
 
 	"golang.org/x/crypto/chacha20poly1305"
@@ -35,24 +36,27 @@ type markerEnvelope struct {
 }
 
 type markerPayload struct {
-	FolderID string `json:"folder_id"`
+	FolderID        string `json:"folder_id"`
+	USBTargetSubdir string `json:"usb_target_subdir"`
 }
 
 type persistedFolderState struct {
-	FolderID string `json:"folder_id"`
-	LastPath string `json:"last_path,omitempty"`
-	Locked   bool   `json:"locked"`
+	FolderID        string `json:"folder_id"`
+	LastPath        string `json:"last_path,omitempty"`
+	USBTargetSubdir string `json:"usb_target_subdir"`
+	Locked          bool   `json:"locked"`
 }
 
 type TrackedFolderStore struct {
-	mu         sync.RWMutex
-	folderID   string
-	lastPath   string
-	locked     bool
-	configPath string
-	markerName string
-	encKey     []byte // 32 байта для XChaCha20-Poly1305
-	macKey     []byte // 32 байта для HMAC-SHA256
+	mu              sync.RWMutex
+	folderID        string
+	lastPath        string
+	locked          bool
+	configPath      string
+	usbTargetSubdir string
+	markerName      string
+	encKey          []byte // 32 байта для XChaCha20-Poly1305
+	macKey          []byte // 32 байта для HMAC-SHA256
 }
 
 // NewTrackedFolderStore выводит независимые ключи шифрования и HMAC из rootSecret
@@ -82,6 +86,10 @@ func NewTrackedFolderStore(rootSecret []byte, configPath, markerName string) (*T
 		if json.Unmarshal(raw, &st) == nil && st.Locked && st.FolderID != "" {
 			store.folderID = st.FolderID
 			store.lastPath = st.LastPath
+			store.usbTargetSubdir = st.USBTargetSubdir
+			if store.usbTargetSubdir == "" {
+				store.usbTargetSubdir = ".usb_sync_data"
+			}
 			store.locked = true
 		}
 	}
@@ -110,9 +118,9 @@ func (s *TrackedFolderStore) LastPath() string {
 	return s.lastPath
 }
 
-// LockInitialFolder один раз фиксирует выбранную папку, создаёт в ней зашифрованный
-// и подписанный маркер и атомарно сохраняет состояние в конфиг приложения.
-func (s *TrackedFolderStore) LockInitialFolder(ctx context.Context, dirPath string) (string, error) {
+// LockInitialFolder фиксирует выбранную локальную папку, связывает её с папкой на флешке
+// и создаёт в локальной папке зашифрованный и подписанный маркер .usb_sync_folder.json.
+func (s *TrackedFolderStore) LockInitialFolder(ctx context.Context, dirPath, usbRoot, usbSubdir string) (string, error) {
 	if err := ctx.Err(); err != nil {
 		return "", err
 	}
@@ -122,9 +130,6 @@ func (s *TrackedFolderStore) LockInitialFolder(ctx context.Context, dirPath stri
 
 	if s.locked {
 		return "", ErrAlreadyLocked
-	}
-	if err := ctx.Err(); err != nil {
-		return "", err
 	}
 
 	absDir, err := filepath.Abs(filepath.Clean(dirPath))
@@ -136,6 +141,18 @@ func (s *TrackedFolderStore) LockInitialFolder(ctx context.Context, dirPath stri
 		return "", errors.New("указанный путь не существует или не является папкой")
 	}
 
+	if strings.TrimSpace(usbSubdir) == "" {
+		usbSubdir = ".usb_sync_data"
+	}
+
+	// Создаём целевую папку на самой флешке, если её ещё нет
+	if strings.TrimSpace(usbRoot) != "" {
+		fullUSBDir := filepath.Join(usbRoot, usbSubdir)
+		if err := os.MkdirAll(fullUSBDir, 0o700); err != nil {
+			return "", fmt.Errorf("не удалось создать папку на флешке: %w", err)
+		}
+	}
+
 	idBytes := make([]byte, 16)
 	if _, err := rand.Read(idBytes); err != nil {
 		return "", err
@@ -143,7 +160,11 @@ func (s *TrackedFolderStore) LockInitialFolder(ctx context.Context, dirPath stri
 	folderID := hex.EncodeToString(idBytes)
 
 	markerPath := filepath.Join(absDir, s.markerName)
-	if err := writeEncryptedSignedMarker(ctx, markerPath, folderID, s.encKey, s.macKey); err != nil {
+	payload := markerPayload{
+		FolderID:        folderID,
+		USBTargetSubdir: usbSubdir,
+	}
+	if err := writeEncryptedSignedMarker(ctx, markerPath, payload, s.encKey, s.macKey); err != nil {
 		return "", err
 	}
 
@@ -153,9 +174,10 @@ func (s *TrackedFolderStore) LockInitialFolder(ctx context.Context, dirPath stri
 	}
 
 	st := persistedFolderState{
-		FolderID: folderID,
-		LastPath: absDir,
-		Locked:   true,
+		FolderID:        folderID,
+		LastPath:        absDir,
+		USBTargetSubdir: usbSubdir,
+		Locked:          true,
 	}
 	data, err := json.MarshalIndent(st, "", "  ")
 	if err != nil {
@@ -170,8 +192,27 @@ func (s *TrackedFolderStore) LockInitialFolder(ctx context.Context, dirPath stri
 
 	s.folderID = folderID
 	s.lastPath = absDir
+	s.usbTargetSubdir = usbSubdir
 	s.locked = true
 	return folderID, nil
+}
+
+// ResolveUSBFolderPath возвращает актуальный путь к связанной папке на флешке (с учётом текущей буквы диска).
+func (s *TrackedFolderStore) ResolveUSBFolderPath(usbRoot string) (string, error) {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+
+	if !s.locked {
+		return "", ErrFolderNotLocked
+	}
+	if strings.TrimSpace(usbRoot) == "" {
+		return "", errors.New("корень флешки не передан")
+	}
+	subdir := s.usbTargetSubdir
+	if subdir == "" {
+		subdir = ".usb_sync_data"
+	}
+	return filepath.Join(usbRoot, subdir), nil
 }
 
 // VerifyFolder проверяет папку по зашифрованному и подписанному маркеру.
@@ -200,19 +241,20 @@ func (s *TrackedFolderStore) VerifyFolder(ctx context.Context, dirPath string) e
 		return errors.New("папка недоступна или не является директорией")
 	}
 
-	gotID, err := readAndVerifyMarker(ctx, filepath.Join(absDir, s.markerName), s.encKey, s.macKey)
+	gotPayload, err := readAndVerifyMarker(ctx, filepath.Join(absDir, s.markerName), s.encKey, s.macKey)
 	if err != nil {
 		return err
 	}
-	if gotID != s.folderID {
+	if gotPayload.FolderID != s.folderID {
 		return ErrFolderMismatch
 	}
 
 	if s.lastPath != absDir {
 		st := persistedFolderState{
-			FolderID: s.folderID,
-			LastPath: absDir,
-			Locked:   true,
+			FolderID:        s.folderID,
+			LastPath:        absDir,
+			USBTargetSubdir: s.usbTargetSubdir,
+			Locked:          true,
 		}
 		raw, err := json.MarshalIndent(st, "", "  ")
 		if err != nil {
@@ -240,7 +282,7 @@ func deriveSubkeys(secret []byte) ([]byte, []byte, error) {
 	return encKey, macKey, nil
 }
 
-func writeEncryptedSignedMarker(ctx context.Context, markerPath, folderID string, encKey, macKey []byte) error {
+func writeEncryptedSignedMarker(ctx context.Context, markerPath string, payload markerPayload, encKey, macKey []byte) error {
 	if err := ctx.Err(); err != nil {
 		return err
 	}
@@ -250,7 +292,7 @@ func writeEncryptedSignedMarker(ctx context.Context, markerPath, folderID string
 		return err
 	}
 
-	plain, err := json.Marshal(markerPayload{FolderID: folderID})
+	plain, err := json.Marshal(payload)
 	if err != nil {
 		return err
 	}
@@ -281,29 +323,29 @@ func writeEncryptedSignedMarker(ctx context.Context, markerPath, folderID string
 	return writeFileAtomic(ctx, markerPath, raw, 0o600)
 }
 
-func readAndVerifyMarker(ctx context.Context, markerPath string, encKey, macKey []byte) (string, error) {
+func readAndVerifyMarker(ctx context.Context, markerPath string, encKey, macKey []byte) (markerPayload, error) {
 	if err := ctx.Err(); err != nil {
-		return "", err
+		return markerPayload{}, err
 	}
 
 	raw, err := os.ReadFile(markerPath)
 	if err != nil {
-		return "", fmt.Errorf("%w: %v", ErrMarkerInvalid, err)
+		return markerPayload{}, fmt.Errorf("%w: %v", ErrMarkerInvalid, err)
 	}
 
 	var env markerEnvelope
 	if err := json.Unmarshal(raw, &env); err != nil || env.Version != markerVersion {
-		return "", ErrMarkerInvalid
+		return markerPayload{}, ErrMarkerInvalid
 	}
 
 	blob, err := base64.StdEncoding.DecodeString(env.Data)
 	if err != nil {
-		return "", ErrMarkerInvalid
+		return markerPayload{}, ErrMarkerInvalid
 	}
 
 	gotSig, err := hex.DecodeString(env.Sig)
 	if err != nil {
-		return "", ErrMarkerInvalid
+		return markerPayload{}, ErrMarkerInvalid
 	}
 
 	mac := hmac.New(sha256.New, macKey)
@@ -311,33 +353,36 @@ func readAndVerifyMarker(ctx context.Context, markerPath string, encKey, macKey 
 	expectedSig := mac.Sum(nil)
 
 	if !hmac.Equal(gotSig, expectedSig) {
-		return "", ErrMarkerInvalid
+		return markerPayload{}, ErrMarkerInvalid
 	}
 
 	if err := ctx.Err(); err != nil {
-		return "", err
+		return markerPayload{}, err
 	}
 
 	aead, err := chacha20poly1305.NewX(encKey)
 	if err != nil {
-		return "", err
+		return markerPayload{}, err
 	}
 	if len(blob) < aead.NonceSize() {
-		return "", ErrMarkerInvalid
+		return markerPayload{}, ErrMarkerInvalid
 	}
 
 	nonce, ciphertext := blob[:aead.NonceSize()], blob[aead.NonceSize():]
 	plain, err := aead.Open(nil, nonce, ciphertext, nil)
 	if err != nil {
-		return "", ErrMarkerInvalid
+		return markerPayload{}, ErrMarkerInvalid
 	}
 
 	var payload markerPayload
 	if err := json.Unmarshal(plain, &payload); err != nil || payload.FolderID == "" {
-		return "", ErrMarkerInvalid
+		return markerPayload{}, ErrMarkerInvalid
+	}
+	if payload.USBTargetSubdir == "" {
+		payload.USBTargetSubdir = ".usb_sync_data"
 	}
 
-	return payload.FolderID, nil
+	return payload, nil
 }
 
 // writeFileAtomic безопасно записывает данные через временный файл, Sync и Rename

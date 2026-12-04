@@ -315,13 +315,19 @@ unlockPasswordForm.addEventListener("submit", async (event) => {
 });
 
 // 3. Кнопки синхронизации
-async function runSyncAction(btn, actionFn, successMsg) {
+async function runSyncAction(btn, actionFn, titlePrefix) {
   hideAlert();
   hideStatus();
   btn.disabled = true;
   try {
-    await actionFn();
-    showStatus(successMsg);
+    const stats = await actionFn();
+    if (stats && typeof stats === "object") {
+      showStatus(
+          `${titlePrefix}: создано ${stats.created}, обновлено ${stats.updated}, перенесено ${stats.moved}, удалено ${stats.deleted} (без изменений: ${stats.skipped}).`
+      );
+    } else {
+      showStatus(`${titlePrefix}: операция завершена.`);
+    }
   } catch (err) {
     showAlert("Ошибка операции", String(err));
   } finally {
@@ -333,7 +339,7 @@ pushDataBtn.addEventListener("click", () => {
   runSyncAction(
       pushDataBtn,
       () => window.go.main.App.PushData(),
-      "Данные успешно залиты на флешку."
+      "Данные залиты на флешку"
   );
 });
 
@@ -341,9 +347,10 @@ pullDataBtn.addEventListener("click", () => {
   runSyncAction(
       pullDataBtn,
       () => window.go.main.App.PullData(),
-      "Данные успешно получены с флешки."
+      "Данные получены с флешки"
   );
 });
+
 
 async function initWailsBindings() {
   if (window.runtime && typeof window.runtime.EventsOn === "function") {

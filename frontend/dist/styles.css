@@ -513,3 +513,127 @@ body {
 .status-box.is-visible {
   display: block;
 }
+
+/* Предпросмотр трёхсторонней синхронизации */
+#previewBtn {
+  margin-top: 12px;
+  color: #85caff;
+  border-color: #375778;
+  background: #192b40;
+}
+
+#previewBtn:hover:not(:disabled) {
+  background: #203b56;
+}
+
+#syncPreview {
+  width: min(580px, 94vw);
+  max-height: 90vh;
+  margin: auto;
+  color: #e6edf3;
+  background: #181e29;
+  border: 1px solid #38445c;
+  border-radius: 10px;
+  font-size: 13px;
+  line-height: 1.45;
+  overflow-wrap: anywhere;
+}
+
+#syncPreview[open] {
+  display: flex;
+  flex-direction: column;
+}
+
+#syncPreview::backdrop {
+  background: rgba(5, 9, 15, 0.78);
+}
+
+.preview-header {
+  padding: 18px 20px;
+}
+
+#previewRevisions,
+.preview-footer,
+.preview-group p {
+  color: #a9b8cb;
+  font-size: 12px;
+}
+
+#previewMessage {
+  margin-top: 10px;
+  font-weight: 500;
+}
+
+#previewGroups {
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  background: #101620;
+  scrollbar-color: #40516b transparent;
+}
+
+#previewGroups:empty {
+  display: none;
+}
+
+.preview-group {
+  padding: 10px 20px;
+  border-top: 1px solid #2b3447;
+}
+
+.preview-group h3 {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 13px;
+  margin-bottom: 4px;
+}
+
+.preview-group h3 span {
+  padding: 1px 7px;
+  background: #222c3c;
+  border-radius: 6px;
+  font-size: 11px;
+}
+
+.preview-group ul {
+  list-style: none;
+}
+
+.preview-group li {
+  color: #d6e2f0;
+  font: 13px/1.5 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  padding: 3px 0;
+  white-space: pre-wrap;
+}
+
+.preview-group p {
+  font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+}
+
+#syncPreview [data-tone="upload"] { color: #7cc4fa; }
+#syncPreview [data-tone="success"] { color: #8ce9b8; }
+#syncPreview [data-tone="warning"] { color: #ffd17c; }
+#syncPreview [data-tone="danger"] { color: #ff91a4; }
+
+.preview-footer {
+  border-top: 1px solid #2b3447;
+  padding: 12px 20px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 14px;
+}
+
+.preview-footer button {
+  width: auto;
+  flex-shrink: 0;
+  white-space: nowrap;
+  padding: 8px 18px;
+}
+
+@media (max-height: 640px) {
+  body { padding-block: 12px; }
+  .app-container { gap: 10px; }
+  #authorizedVaultCard { padding-block: 16px; }
+  .usb-modal { padding-block: 12px; }
+}

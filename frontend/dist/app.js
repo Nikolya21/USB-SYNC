@@ -34,6 +34,11 @@ const folderUnlinkedState = document.getElementById("folderUnlinkedState");
 const folderLinkedState = document.getElementById("folderLinkedState");
 const selectFolderBtn = document.getElementById("selectFolderBtn");
 const initBaseBtn = document.getElementById("initBaseBtn");
+const previewBtn = document.getElementById("previewBtn");
+const syncPreview = document.getElementById("syncPreview");
+const previewRevisions = document.getElementById("previewRevisions");
+const previewMessage = document.getElementById("previewMessage");
+const previewGroups = document.getElementById("previewGroups");
 const metadataOnlyNote = document.getElementById("metadataOnlyNote");
 const linkedLocalPath = document.getElementById("linkedLocalPath");
 const linkedUsbPath = document.getElementById("linkedUsbPath");
@@ -87,14 +92,26 @@ function setInlineError(el, msg) {
   el.classList.add("is-visible");
 }
 
+let linkedFolder = null;
+let syncBusy = false;
+
+function updateSyncButtons() {
+  const ready = Boolean(linkedFolder?.locked);
+  const canPreview = ready && !linkedFolder.needs_base;
+  previewBtn.classList.toggle("is-hidden", !canPreview);
+  previewBtn.disabled = syncBusy || !canPreview;
+  pushDataBtn.disabled = syncBusy || !ready;
+  pullDataBtn.disabled = syncBusy || !ready || linkedFolder.metadata_only;
+}
+
 function applyFolderLinkInfo(info) {
   const isLocked = Boolean(info && info.locked);
+  linkedFolder = info;
 
   folderUnlinkedState.classList.toggle("is-hidden", isLocked);
   folderLinkedState.classList.toggle("is-hidden", !isLocked);
 
-  pushDataBtn.disabled = !isLocked;
-  pullDataBtn.disabled = !isLocked || info.metadata_only;
+  updateSyncButtons();
   initBaseBtn.classList.toggle("is-hidden", !isLocked || !info.needs_base);
   metadataOnlyNote.classList.toggle("is-hidden", !isLocked || !info.metadata_only);
 
@@ -187,6 +204,8 @@ function renderRegisteredPCs(pcs) {
 async function applyAuthState(state) {
   if (!state) return;
 
+  syncPreview.close();
+  applyFolderLinkInfo(null);
   if (state.pc_model) {
     pcModelChip.textContent = state.pc_model;
   }
@@ -322,11 +341,112 @@ unlockPasswordForm.addEventListener("submit", async (event) => {
   }
 });
 
-// 3. Кнопки синхронизации
-async function runSyncAction(btn, actionFn, titlePrefix) {
+// 3. Предпросмотр не вызывает PushData и PullData.
+const conflictReasons = {
+  both_created: "На ПК и USB созданы разные файлы с одним именем.",
+  both_modified: "Файл изменён и на ПК, и на USB.",
+  delete_modify: "С одной стороны файл удалён, с другой — изменён.",
+  file_directory: "Часть пути одновременно нужна как файл и как папка.",
+};
+
+function addPreviewGroup(title, entries, tone) {
+  if (!entries.length) return;
+  const group = document.createElement("section");
+  group.className = "preview-group";
+  group.dataset.tone = tone;
+  const heading = document.createElement("h3");
+  heading.textContent = title;
+  const count = document.createElement("span");
+  count.textContent = entries.length;
+  heading.appendChild(count);
+
+  const list = document.createElement("ul");
+  const more = document.createElement("button");
+  more.type = "button";
+  more.className = "btn-ghost";
+  let shown = 0;
+  function showNext() {
+    const end = Math.min(shown + 100, entries.length);
+    for (; shown < end; shown++) {
+      const { path, kind } = entries[shown];
+      const row = document.createElement("li");
+      row.textContent = path;
+      if (kind) {
+        const reason = document.createElement("p");
+        reason.textContent = conflictReasons[kind] || "Конфликт версий.";
+        row.appendChild(reason);
+      }
+      list.appendChild(row);
+    }
+    more.hidden = shown === entries.length;
+    more.textContent = `Показать ещё ${Math.min(100, entries.length - shown)}`;
+  }
+  more.addEventListener("click", showNext);
+  showNext();
+  group.append(heading, list, more);
+  previewGroups.appendChild(group);
+}
+
+function renderPreview({ base_revision, remote_revision, metadata_only, plan }) {
+  const { operations, conflicts } = plan;
+  previewRevisions.textContent = `База ПК · ${base_revision}　/　Ревизия USB · ${remote_revision}` +
+      (metadata_only ? "　/　На USB только снимок" : "");
+  if (conflicts.length) {
+    previewMessage.textContent = "Сначала устраните конфликты и повторите проверку. План переноса пока недоступен.";
+    previewMessage.dataset.tone = "warning";
+    addPreviewGroup("Конфликты", conflicts, "warning");
+    return;
+  }
+  if (!operations.length) {
+    previewMessage.textContent = "Изменений нет. Папка совпадает со снимком на USB.";
+    previewMessage.dataset.tone = "success";
+    return;
+  }
+  previewMessage.textContent = `Всего операций — ${operations.length}`;
+  const groups = [
+    ["upload", "Отправить на USB", "upload"],
+    ["download", "Получить с USB", "success"],
+    ["delete_local", "Удалить с ПК", "danger"],
+    ["delete_remote", "Удалить из снимка USB", "danger"],
+  ];
+  for (const [action, title, tone] of groups) {
+    addPreviewGroup(title, operations.filter(item => item.action === action), tone);
+  }
+}
+
+previewBtn.addEventListener("click", async () => {
+  if (previewBtn.disabled) return;
   hideAlert();
   hideStatus();
-  btn.disabled = true;
+  syncBusy = true;
+  updateSyncButtons();
+  previewBtn.textContent = "Проверяем изменения…";
+  previewRevisions.textContent = "";
+  previewGroups.replaceChildren();
+  previewMessage.dataset.tone = "";
+  previewMessage.textContent = "Сверяем файлы на ПК со снимком на USB…";
+  syncPreview.showModal();
+  try {
+    const preview = await window.go.main.App.PrepareSync();
+    if (syncPreview.open) renderPreview(preview);
+  } catch (err) {
+    if (syncPreview.open) {
+      previewMessage.dataset.tone = "danger";
+      previewMessage.textContent = `Не удалось проверить изменения. ${err}`;
+    }
+  } finally {
+    previewBtn.textContent = "Проверить изменения";
+    syncBusy = false;
+    updateSyncButtons();
+  }
+});
+
+// 4. Односторонняя синхронизация
+async function runSyncAction(actionFn, titlePrefix) {
+  hideAlert();
+  hideStatus();
+  syncBusy = true;
+  updateSyncButtons();
   try {
     const stats = await actionFn();
     await syncFolderLinkState();
@@ -340,13 +460,13 @@ async function runSyncAction(btn, actionFn, titlePrefix) {
   } catch (err) {
     showAlert("Ошибка операции", String(err));
   } finally {
-    btn.disabled = false;
+    syncBusy = false;
+    updateSyncButtons();
   }
 }
 
 pushDataBtn.addEventListener("click", () => {
   runSyncAction(
-      pushDataBtn,
       () => window.go.main.App.PushData(),
       "Данные залиты на флешку"
   );
@@ -354,7 +474,6 @@ pushDataBtn.addEventListener("click", () => {
 
 pullDataBtn.addEventListener("click", () => {
   runSyncAction(
-      pullDataBtn,
       () => window.go.main.App.PullData(),
       "Данные получены с флешки"
   );

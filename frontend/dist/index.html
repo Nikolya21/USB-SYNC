@@ -130,6 +130,9 @@
         <button type="button" id="initBaseBtn" class="btn-secondary is-hidden">
           Сверить папку и создать исходный снимок
         </button>
+        <button type="button" id="previewBtn" class="btn-secondary is-hidden" disabled>
+          Проверить изменения
+        </button>
       </div>
     </div>
 
@@ -148,6 +151,19 @@
 
   <div id="statusBox" class="status-box"></div>
 </main>
+
+<dialog id="syncPreview" aria-labelledby="previewTitle" aria-describedby="previewMessage">
+  <header class="preview-header">
+    <h2 id="previewTitle" class="card__title">План синхронизации</h2>
+    <p id="previewRevisions"></p>
+    <p id="previewMessage" role="status"></p>
+  </header>
+  <div id="previewGroups" tabindex="0" role="region" aria-label="Изменения файлов"></div>
+  <form method="dialog" class="preview-footer">
+    <span>Только просмотр. Файлы не изменены.</span>
+    <button class="btn-secondary" autofocus>Закрыть</button>
+  </form>
+</dialog>
 
 <script src="app.js"></script>
 </body>

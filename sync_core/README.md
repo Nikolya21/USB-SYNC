@@ -60,6 +60,19 @@ cmake --build cmake-build-lint --parallel
 
 ## Вызов из Go
 
+Для предпросмотра в приложении положите `sync-core.exe` рядом с `USB-SYNC.exe`
+или укажите абсолютный путь в `SYNC_CORE_EXE`. Метод Wails `App.PrepareSync()`
+проверяет авторизацию и маркер папки, читает базу ПК и манифест USB,
+заново хеширует локальные файлы и вызывает C++. Он возвращает `base_revision`,
+`remote_revision`, `metadata_only` и `plan` со списками `operations` и `conflicts`.
+
+Для непустого плана без конфликтов Go также возвращает `plan_id` и хранит
+исходные снимки и итоговое дерево в памяти до следующей операции или отключения USB.
+Предпросмотр не переносит файлы и не обновляет историю. Push и Pull по-прежнему
+выполняют одностороннее зеркалирование независимо от этого плана.
+
+Если три снимка уже собраны, планировщик можно вызвать напрямую.
+
 ```go
 plan, err := syncengine.BuildSyncPlanCPP(ctx, absoluteExePath, syncengine.ThreeWayRequest{
     Base:   base.Entries,

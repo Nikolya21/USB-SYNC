@@ -31,6 +31,7 @@ type App struct {
 	mu         sync.Mutex
 	busy       bool
 	cancelTask context.CancelFunc
+	prepared   *preparedSession
 	currentPC  *pcModel.PCInfo
 	authState  USBAuthState
 }

@@ -4,8 +4,10 @@ package main
 
 import (
 	"context"
+	"crypto/rand"
 	"errors"
 	"fmt"
+	"os"
 	"path/filepath"
 
 	syncengine "usb-sync/syncEngine"
@@ -17,6 +19,7 @@ var ErrFolderNotLinked = errors.New("сначала выберите папку 
 func (a *App) abortActiveTask() {
 	a.mu.Lock()
 	defer a.mu.Unlock()
+	a.prepared = nil
 	if a.cancelTask != nil {
 		a.cancelTask()
 		a.cancelTask = nil
@@ -51,6 +54,7 @@ func (a *App) beginUSBTask() (context.Context, func(), error) {
 		return nil, nil, ErrOperationBusy
 	}
 	taskCtx, cancel := context.WithCancel(a.ctx)
+	a.prepared = nil
 	a.busy = true
 	a.cancelTask = cancel
 	a.mu.Unlock()
@@ -85,32 +89,111 @@ func (a *App) authorizedVault(usbRoot string) (usbvault.Header, error) {
 	return header, nil
 }
 
-func (a *App) syncLinkedFolder(ctx context.Context, push bool) (syncengine.SyncStats, error) {
-	var empty syncengine.SyncStats
+type syncPaths struct {
+	usbRoot, localDir, usbDir, basePath string
+}
+
+func (a *App) linkedSyncPaths(ctx context.Context) (syncPaths, error) {
+	if a.folderStore == nil || !a.folderStore.IsLocked() {
+		return syncPaths{}, ErrFolderNotLinked
+	}
 	usbRoot := a.GetUSBAuthState().DriveRoot
 	localDir := a.folderStore.LastPath()
 	if err := a.folderStore.VerifyFolder(ctx, localDir); err != nil {
-		return empty, err
+		return syncPaths{}, err
 	}
 	usbDir, err := a.folderStore.ResolveUSBFolderPath(usbRoot)
 	if err != nil {
-		return empty, err
+		return syncPaths{}, err
 	}
 	header, err := a.authorizedVault(usbRoot)
 	if err != nil {
-		return empty, err
+		return syncPaths{}, err
 	}
 	basePath, err := baseManifestPath(header, a.folderStore.FolderID())
 	if err != nil {
-		return empty, err
+		return syncPaths{}, err
 	}
-	cachePath := filepath.Join(filepath.Dir(basePath), "local_cache.bin")
-	manifestPath := filepath.Join(usbDir, syncengine.ManifestFileName)
-	src, dst := localDir, usbDir
+	return syncPaths{usbRoot, localDir, usbDir, basePath}, nil
+}
+
+func (a *App) syncLinkedFolder(ctx context.Context, push bool) (syncengine.SyncStats, error) {
+	paths, err := a.linkedSyncPaths(ctx)
+	if err != nil {
+		return syncengine.SyncStats{}, err
+	}
+	cachePath := filepath.Join(filepath.Dir(paths.basePath), "local_cache.bin")
+	manifestPath := filepath.Join(paths.usbDir, syncengine.ManifestFileName)
+	src, dst := paths.localDir, paths.usbDir
 	if !push {
-		src, dst = usbDir, localDir
+		src, dst = dst, src
 	}
-	return syncengine.SyncFoldersWithBase(ctx, src, dst, cachePath, manifestPath, basePath, push)
+	return syncengine.SyncFoldersWithBase(ctx, src, dst, cachePath, manifestPath, paths.basePath, push)
+}
+
+type preparedSession struct {
+	id    string
+	paths syncPaths
+	sync  *syncengine.PreparedSync
+}
+
+type SyncPreview struct {
+	PlanID         string                  `json:"plan_id,omitempty"`
+	BaseRevision   uint32                  `json:"base_revision"`
+	RemoteRevision uint32                  `json:"remote_revision"`
+	MetadataOnly   bool                    `json:"metadata_only"`
+	Plan           syncengine.ThreeWayPlan `json:"plan"`
+}
+
+// PrepareSync возвращает только решения планировщика. Снимки остаются в Go.
+func (a *App) PrepareSync() (SyncPreview, error) {
+	ctx, finish, err := a.beginUSBTask()
+	if err != nil {
+		return SyncPreview{}, err
+	}
+	defer finish()
+	paths, err := a.linkedSyncPaths(ctx)
+	if err != nil {
+		return SyncPreview{}, err
+	}
+	exe := os.Getenv("SYNC_CORE_EXE")
+	if exe == "" {
+		appPath, err := os.Executable()
+		if err != nil {
+			return SyncPreview{}, err
+		}
+		exe = filepath.Join(filepath.Dir(appPath), "sync-core.exe")
+	}
+	prepared, err := syncengine.PrepareSync(ctx, paths.localDir, paths.usbDir, paths.basePath, exe)
+	if err != nil {
+		return SyncPreview{}, err
+	}
+	// За время сканирования на той же букве диска мог появиться другой USB.
+	current, err := a.linkedSyncPaths(ctx)
+	if err != nil {
+		return SyncPreview{}, err
+	}
+	if current != paths {
+		return SyncPreview{}, errors.New("привязка изменилась во время подготовки плана")
+	}
+	preview := SyncPreview{
+		BaseRevision: prepared.Base.Revision, RemoteRevision: prepared.Remote.Revision,
+		MetadataOnly: prepared.Remote.MetadataOnly, Plan: prepared.Plan,
+	}
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	if err := ctx.Err(); err != nil {
+		return SyncPreview{}, err
+	}
+	if len(prepared.Plan.Operations) > 0 {
+		var id [16]byte
+		if _, err := rand.Read(id[:]); err != nil {
+			return SyncPreview{}, err
+		}
+		preview.PlanID = fmt.Sprintf("%x", id)
+		a.prepared = &preparedSession{id: preview.PlanID, paths: paths, sync: prepared}
+	}
+	return preview, nil
 }
 
 // PushData — кнопка «Влить данные» (ПК -> Флешка)

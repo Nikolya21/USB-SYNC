@@ -83,7 +83,14 @@ func NewTrackedFolderStore(rootSecret []byte, configPath, markerName string) (*T
 
 	if raw, err := os.ReadFile(configPath); err == nil {
 		var st persistedFolderState
-		if json.Unmarshal(raw, &st) == nil && st.Locked && st.FolderID != "" {
+		if json.Unmarshal(raw, &st) != nil || !st.Locked || len(st.FolderID) != 32 || !filepath.IsAbs(st.LastPath) ||
+			(st.USBTargetSubdir != "" && !filepath.IsLocal(st.USBTargetSubdir)) {
+			return nil, ErrMarkerInvalid
+		}
+		if _, err := hex.DecodeString(st.FolderID); err != nil {
+			return nil, ErrMarkerInvalid
+		}
+		if st.Locked {
 			store.folderID = st.FolderID
 			store.lastPath = st.LastPath
 			store.usbTargetSubdir = st.USBTargetSubdir
@@ -92,6 +99,8 @@ func NewTrackedFolderStore(rootSecret []byte, configPath, markerName string) (*T
 			}
 			store.locked = true
 		}
+	} else if !os.IsNotExist(err) {
+		return nil, err
 	}
 
 	return store, nil
@@ -147,6 +156,11 @@ func (s *TrackedFolderStore) LockInitialFolderWithSetup(ctx context.Context, dir
 		return "", errors.New("указанный путь не существует или не является папкой")
 	}
 
+	if _, err := os.Lstat(filepath.Join(absDir, s.markerName)); err == nil {
+		return "", errors.New("в этой папке уже есть маркер привязки. Выберите другую папку или восстановите исходный профиль")
+	} else if !os.IsNotExist(err) {
+		return "", err
+	}
 	if strings.TrimSpace(usbSubdir) == "" {
 		usbSubdir = ".usb_sync_data"
 	}
@@ -256,7 +270,7 @@ func (s *TrackedFolderStore) VerifyFolder(ctx context.Context, dirPath string) e
 	if err != nil {
 		return err
 	}
-	if gotPayload.FolderID != s.folderID {
+	if gotPayload.FolderID != s.folderID || gotPayload.USBTargetSubdir != s.usbTargetSubdir {
 		return ErrFolderMismatch
 	}
 

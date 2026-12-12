@@ -4,3 +4,5 @@
 .env
 /build/
 /cmake-build-*/
+/coverage.out
+__pycache__/

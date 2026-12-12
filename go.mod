@@ -2,7 +2,10 @@ module usb-sync
 
 go 1.27.0
 
-require github.com/wailsapp/wails/v2 v2.17.1
+require (
+	github.com/wailsapp/wails/v2 v2.17.1
+	golang.org/x/sys v0.50.0
+)
 
 require (
 	git.sr.ht/~jackmordaunt/go-toast/v2 v2.0.3 // indirect
@@ -46,7 +49,6 @@ require (
 	golang.org/x/crypto v0.59.0 // indirect
 	golang.org/x/image v0.41.0 // indirect
 	golang.org/x/net v0.62.0 // indirect
-	golang.org/x/sys v0.50.0 // indirect
 	golang.org/x/text v0.44.0 // indirect
 	gopkg.in/yaml.v3 v3.0.1 // indirect
 )

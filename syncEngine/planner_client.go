@@ -102,6 +102,7 @@ func BuildSyncPlanCPP(ctx context.Context, executable string, request ThreeWayRe
 		return ThreeWayPlan{}, err
 	}
 	cmd := exec.CommandContext(ctx, executable)
+	configurePlanner(cmd)
 	cmd.Stdin = bytes.NewReader(input)
 	var stderr bytes.Buffer
 	cmd.Stderr = &stderr

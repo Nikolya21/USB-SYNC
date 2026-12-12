@@ -24,11 +24,12 @@ const (
 )
 
 var (
-	ErrInvalidHeader    = errors.New("некорректный заголовок бинарного файла флешки")
-	ErrCorruptedTape    = errors.New("размер ленты не кратен 192 байтам после заголовка")
-	ErrInvalidPassword  = errors.New("неверный мастер-пароль")
-	ErrPCAlreadyExists  = errors.New("этот ПК уже зарегистрирован на флешке")
-	ErrRecordOutOfRange = errors.New("индекс записи ПК выходит за пределы ленты")
+	ErrAlreadyInitialized = errors.New("на этом накопителе уже есть реестр ПК")
+	ErrInvalidHeader      = errors.New("некорректный заголовок бинарного файла флешки")
+	ErrCorruptedTape      = errors.New("размер ленты не кратен 192 байтам после заголовка")
+	ErrInvalidPassword    = errors.New("неверный мастер-пароль")
+	ErrPCAlreadyExists    = errors.New("этот ПК уже зарегистрирован на флешке")
+	ErrRecordOutOfRange   = errors.New("индекс записи ПК выходит за пределы ленты")
 )
 
 type Header struct {

@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>USB-SYNC — Vault</title>
+  <title>USB Sync</title>
   <link rel="stylesheet" href="styles.css" />
 </head>
 <body>
@@ -11,10 +11,13 @@
   <!-- Верхняя шапка со статусом подключения -->
   <header class="top-bar">
     <div class="brand">
-      <span class="brand__dot" id="usbStatusDot"></span>
-      <span class="brand__name">USB-SYNC</span>
+      <svg class="logo" viewBox="0 0 34 34" fill="none" aria-hidden="true">
+        <rect width="34" height="34" rx="10" fill="#68B4FF"/>
+        <path d="M8 16a9 9 0 0 1 15-6l3 3m0-6v6h-6m6 5a9 9 0 0 1-15 6l-3-3m0 6v-6h6" stroke="#092039" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/>
+      </svg>
+      <span class="brand__name">USB Sync</span>
     </div>
-    <span class="pc-chip" id="pcModelChip">Определение ПК...</span>
+    <div class="host"><span class="brand__dot" id="usbStatusDot"></span><span class="pc-chip" id="pcModelChip">Этот компьютер</span></div>
   </header>
 
   <!-- Прямоугольное уведомление об ошибке / неверном пароле -->
@@ -42,20 +45,20 @@
   <!-- Уведомление: флешка убрана -->
   <section id="usbRemovedModal" class="usb-modal usb-modal--removed is-visible">
     <div class="usb-modal__header">
-      <h2 class="usb-modal__title">Флешка не подключена</h2>
-      <button type="button" id="closeUsbRemovedBtn" class="btn-ghost">Скрыть</button>
+      <h2 class="usb-modal__title">Подключите флешку</h2>
+
     </div>
     <p id="usbRemovedText" class="usb-modal__desc">
-      Вставьте USB-накопитель для проверки доступа и синхронизации данных.
+      Приложение найдёт накопитель и покажет доступные действия. Локальные файлы остаются на этом компьютере.
     </p>
   </section>
 
   <!-- Окно 1: Новая флешка (задание мастер-пароля) -->
   <section id="setupPasswordModal" class="card is-hidden">
     <span class="card__badge">Новая флешка</span>
-    <h1 class="card__title">Мастер-пароль не задан</h1>
+    <h1 class="card__title">Настройка накопителя</h1>
     <p class="card__desc">
-      Эта флешка ещё не инициализирована. Придумайте мастер-пароль — текущий компьютер будет автоматически добавлен в доверенную ленту.
+      Задайте пароль для добавления других компьютеров. Этот ПК будет зарегистрирован сразу. Файлы на флешке хранятся без шифрования.
     </p>
 
     <form id="setupPasswordForm">
@@ -67,7 +70,7 @@
         <label for="confirmPasswordInput">Повторите мастер-пароль</label>
         <input type="password" id="confirmPasswordInput" placeholder="Повторите пароль" autocomplete="new-password" />
       </div>
-      <button type="submit" class="btn-primary">Создать контейнер и привязать ПК</button>
+      <button type="submit" class="btn-primary">Настроить флешку</button>
       <div id="setupError" class="form-error"></div>
     </form>
   </section>
@@ -77,7 +80,7 @@
     <span class="card__badge card__badge--warn">Незнакомый ПК</span>
     <h1 class="card__title">Требуется мастер-пароль</h1>
     <p class="card__desc">
-      Этот компьютер отсутствует в ленте флешки. Введите мастер-пароль один раз, чтобы авторизовать устройство.
+      Введите пароль накопителя, чтобы добавить этот компьютер. При повторном подключении пароль не потребуется.
     </p>
 
     <form id="unlockPasswordForm">
@@ -92,64 +95,61 @@
 
   <!-- Окно 3: ПК авторизован + привязка папки + список зарегистрированных ПК -->
   <section id="authorizedVaultCard" class="card is-hidden">
-    <div class="card__top-row">
-      <span class="card__badge card__badge--ok">Доступ открыт</span>
-      <span class="drive-pill" id="driveRootBadge">USB</span>
-    </div>
-
-    <!-- Блок выбора/отображения отслеживаемой папки -->
+    <div class="workspace">
+      <div class="card__top-row">
+        <h1 class="workspace-title">Синхронизация</h1>
+        <span class="drive-pill" id="driveRootBadge">USB</span>
+      </div>
     <div id="folderLinkBox" class="folder-box">
       <div id="folderUnlinkedState" class="folder-box__unlinked">
-        <div class="folder-box__title">Отслеживаемая папка не выбрана</div>
+        <div class="folder-box__title">Выберите папку на этом ПК</div>
         <p class="folder-box__desc">
-          На новой флешке сохранится только список файлов с их хешами. На другом ПК выберите папку с таким же содержимым.
+          Для первой записи выберите папку с файлами. Если на USB уже есть копия, выберите пустую папку или папку с тем же содержимым.
         </p>
         <button type="button" id="selectFolderBtn" class="btn-primary">
-          Выбрать папку для отслеживания
+          Выбрать папку
         </button>
       </div>
 
       <div id="folderLinkedState" class="folder-box__linked is-hidden">
         <div class="folder-box__header">
-          <span class="folder-box__title">Папка привязана и отслеживается</span>
-          <span class="folder-box__tag">Связь активна</span>
+          <span class="folder-box__title">Папки проекта</span>
+          <span id="linkBadge" class="folder-box__tag">Подключено</span>
         </div>
         <div class="folder-route">
           <div class="folder-route__row">
-            <span class="folder-route__label">На ПК:</span>
+            <span class="folder-route__label">На этом ПК</span>
             <span class="folder-route__path" id="linkedLocalPath">—</span>
           </div>
           <div class="folder-route__row">
-            <span class="folder-route__label">На флешке:</span>
+            <span class="folder-route__label">На флешке</span>
             <span class="folder-route__path" id="linkedUsbPath">—</span>
           </div>
         </div>
         <p id="metadataOnlyNote" class="folder-box__desc is-hidden">
-          На USB есть только снимок. Чтобы получать файлы, сначала нажмите «Влить данные» на исходном ПК.
+          На флешке сохранён только список файлов. Проверьте план и создайте первую полную копию.
         </p>
+        <p id="folderNotice" class="folder-box__desc is-hidden" role="status"></p>
+        <button type="button" id="recoverBtn" class="btn-secondary is-hidden">Восстановить после сбоя</button>
         <button type="button" id="initBaseBtn" class="btn-secondary is-hidden">
           Сверить папку и создать исходный снимок
         </button>
-        <button type="button" id="previewBtn" class="btn-secondary is-hidden" disabled>
+        <button type="button" id="previewBtn" class="btn-primary is-hidden" disabled>
           Проверить изменения
         </button>
       </div>
     </div>
 
-    <h2 class="section-subtitle">Зарегистрированные ПК на флешке</h2>
-    <p class="card__desc" id="authorizedPcDesc">
-      Устройства, имеющие доступ к данным этого накопителя:
-    </p>
-
-    <div id="registeredPcsList" class="pc-list"></div>
-
-    <div class="actions-row">
-      <button type="button" id="pushDataBtn" class="btn-primary">Влить данные</button>
-      <button type="button" id="pullDataBtn" class="btn-secondary">Получить</button>
+    <p class="workspace-note">Перед записью вы увидите список изменений. Удаления требуют отдельного подтверждения.</p>
     </div>
+    <aside class="device-panel">
+      <h2 class="section-subtitle">Компьютеры <span id="authorizedPcDesc"></span></h2>
+      <p class="card__desc">Доступ к этому накопителю</p>
+      <div id="registeredPcsList" class="pc-list"></div>
+    </aside>
   </section>
 
-  <div id="statusBox" class="status-box"></div>
+  <div id="statusBox" class="status-box" role="status"></div>
 </main>
 
 <dialog id="syncPreview" aria-labelledby="previewTitle" aria-describedby="previewMessage">
@@ -158,12 +158,17 @@
     <p id="previewRevisions"></p>
     <p id="previewMessage" role="status"></p>
   </header>
+  <div class="progress" id="progressBar" hidden></div>
   <div id="previewGroups" tabindex="0" role="region" aria-label="Изменения файлов"></div>
-  <form method="dialog" class="preview-footer">
-    <span id="previewNote"></span>
-    <button id="closePreviewBtn" class="btn-secondary" autofocus>Закрыть</button>
-    <button type="button" id="applySyncBtn" class="btn-primary" hidden disabled>Применить изменения</button>
-  </form>
+  <label id="confirmRow" class="confirm-row is-hidden">
+    <input id="confirmDeletes" type="checkbox" />
+    <span id="deleteLabel"></span>
+  </label>
+  <div class="preview-footer">
+    <span id="previewHint"></span>
+    <button type="button" class="btn-secondary" id="closePreview" autofocus>Закрыть</button>
+    <button type="button" class="btn-primary is-hidden" id="applyBtn" disabled>Применить</button>
+  </div>
 </dialog>
 
 <script src="app.js"></script>

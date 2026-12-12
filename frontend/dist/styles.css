@@ -446,12 +446,6 @@ body {
   border-color: #58a6ff;
 }
 
-.actions-row {
-  display: grid;
-  grid-template-columns: 1fr 1fr;
-  gap: 10px;
-}
-
 .btn-primary,
 .btn-secondary {
   width: 100%;
@@ -517,13 +511,31 @@ body {
 /* Предпросмотр трёхсторонней синхронизации */
 #previewBtn {
   margin-top: 12px;
-  color: #85caff;
-  border-color: #375778;
-  background: #192b40;
 }
 
-#previewBtn:hover:not(:disabled) {
-  background: #203b56;
+.confirm-row {
+  border-top: 1px solid #543441;
+  background: #2a1c24;
+  padding: 12px 20px;
+  color: #ffafba;
+  display: flex;
+  gap: 9px;
+  cursor: pointer;
+}
+
+.confirm-row input {
+  accent-color: #f78493;
+  width: 16px;
+  height: 16px;
+}
+
+#previewHint {
+  margin-right: auto;
+  overflow-wrap: anywhere;
+}
+
+.preview-header, .preview-footer, .confirm-row {
+  flex-shrink: 0;
 }
 
 #syncPreview {
@@ -620,17 +632,13 @@ body {
   padding: 12px 20px;
   display: flex;
   align-items: center;
-  justify-content: flex-end;
-  flex-wrap: wrap;
-  gap: 10px;
+  justify-content: space-between;
+  gap: 14px;
 }
 
-#previewNote {
-  margin-right: auto;
-}
-
-#previewNote:empty {
-  display: none;
+@media (max-width: 470px) {
+  .preview-footer { flex-wrap: wrap; }
+  #previewHint { width: 100%; }
 }
 
 .preview-footer button {
@@ -640,14 +648,81 @@ body {
   padding: 8px 18px;
 }
 
-@media (max-width: 580px) {
-  #previewNote { flex-basis: 100%; }
-  .preview-footer button { flex-grow: 1; }
-}
-
 @media (max-height: 640px) {
   body { padding-block: 12px; }
   .app-container { gap: 10px; }
   #authorizedVaultCard { padding-block: 16px; }
   .usb-modal { padding-block: 12px; }
 }
+
+/* Desktop workspace */
+:root { color-scheme: dark; }
+body {
+  background: #0c111a;
+  color: #eef4fc;
+  font-family: "Segoe UI", "DejaVu Sans", sans-serif;
+  padding: 26px 32px;
+}
+.app-container { max-width: 830px; gap: 16px; }
+.top-bar { padding: 0 2px 6px; background: none; border: 0; }
+.logo { width: 35px; height: 35px; }
+.brand { gap: 11px; }
+.brand__name { letter-spacing: -.5px; font-size: 19px; font-weight: 650; }
+.host { display: flex; align-items: center; gap: 9px; }
+.host .pc-chip { color: #b7c5d8; font-size: 13px; }
+#authorizedVaultCard {
+  display: grid;
+  grid-template-columns: minmax(0, 1.6fr) minmax(260px, 1fr);
+  border-radius: 15px;
+  overflow: hidden;
+  padding: 0;
+  background: #161e2b;
+}
+.workspace, .device-panel { min-width: 0; padding: 26px; }
+.device-panel { background: #121926; border-left: 1px solid #293549; padding: 28px 20px; }
+.section-subtitle { display: flex; align-items: center; gap: 9px; font-size: 16px; }
+#authorizedPcDesc { font-size: 12px; color: #bad8fd; padding: 2px 7px; background: #23324a; border-radius: 6px; }
+.workspace-title { font-size: 22px; font-weight: 600; letter-spacing: -.4px; }
+.drive-pill { font: 600 13px Consolas, monospace; padding: 5px 9px; color: #86e5be; background: #112d2b; border-color: #23594b; }
+.card__top-row { margin-bottom: 24px; }
+.folder-box { padding: 0; margin: 0; background: transparent; border: none; }
+.folder-box__tag { border: 0; padding: 0; background: none; font-size: 12px; font-weight: 500; }
+.folder-box__title { font-size: 14px; color: #c1ccdb; }
+.folder-box__unlinked .folder-box__title { font-size: 16px; margin-bottom: 12px; }
+.folder-box__desc { font-size: 13px; color: #bbc9dd; line-height: 1.6; margin: 0 0 14px; }
+.folder-route { background: #0e1520; padding: 0 16px; border-radius: 10px; margin-bottom: 16px; gap: 0; }
+.folder-route__row { flex-direction: column; padding: 12px 0; gap: 5px; }
+.folder-route__row + .folder-route__row { border-top: 1px solid #253247; }
+.folder-route__label { color: #93a6c2; }
+.folder-route__path { font-size: 14px; color: #edf4ff; }
+#previewBtn { margin: 0; }
+.btn-primary, .btn-secondary { min-height: 40px; border-radius: 8px; }
+.btn-primary { background: #68b4ff; }
+.workspace-note { color: #a3b3c9; margin-top: 15px; font-size: 12px; line-height: 1.55; }
+.pc-list { margin: 0; max-height: 268px; gap: 0; scrollbar-color: #40516b transparent; }
+.pc-item { gap: 10px; border: 0; background: transparent; padding: 12px 0; border-top: 1px solid #253043; border-radius: 0; }
+.pc-item__icon { width: 36px; height: 36px; }
+.pc-item__icon svg { width: 20px; }
+.pc-item__hwid { color: #8193ac; font-size: 10px; }
+.pc-item__badge { padding: 2px 4px; border: 0; letter-spacing: 0; font-size: 9px; }
+.pc-item__name { font-size: 13px; }
+.rect-alert, .status-box { border-radius: 9px; overflow-wrap: anywhere; line-height: 1.5; }
+#setupPasswordModal,#unlockPasswordModal,.usb-modal { width: min(100%,520px); margin-inline: auto; }
+.app-container:not(:has(#authorizedVaultCard:not(.is-hidden))) { max-width: 520px; }
+.usb-modal--removed { background: #151f2f; border-color: #2a405e; padding: 26px; }
+.usb-modal--removed .usb-modal__title { color: #c0dcff; font-size: 19px; }
+#folderNotice[data-tone="warning"] { color: #ffcd89; }
+.progress { height: 3px; flex-shrink: 0; background: #29394e; overflow: hidden; }
+.progress::after { content: ""; display: block; width: 30%; height: 100%; background: #68b4ff; animation: scan 1.3s ease-in-out infinite alternate; }
+@keyframes scan { to { transform: translateX(234%); } }
+@media (prefers-reduced-motion: reduce) { .progress::after { animation: none; width: 100%; } }
+@media (max-width: 730px) {
+  body { padding: 18px; }
+  #authorizedVaultCard { grid-template-columns: 1fr; }
+  .workspace, .device-panel { padding: 18px; }
+  .device-panel { border-top: 1px solid #293549; border-left: 0; }
+  .pc-list { max-height: 170px; }
+}
+@media (max-height: 620px) { body { padding-block: 14px; } }
+
+.btn-primary:disabled { background: #273750; color: #b6c8df; opacity: 1; }

@@ -1,4 +1,4 @@
-//go:build windows
+//go:build windows || integration
 
 package main
 
@@ -9,6 +9,7 @@ import (
 	"testing"
 
 	"usb-sync/folders"
+	pc "usb-sync/pcStorage"
 	syncengine "usb-sync/syncEngine"
 	usbvault "usb-sync/usbVault"
 )
@@ -19,6 +20,7 @@ func TestAppPrepareSync(t *testing.T) {
 	}
 	cfg, local, usb := t.TempDir(), t.TempDir(), t.TempDir()
 	t.Setenv("AppData", cfg)
+	t.Setenv("XDG_CONFIG_HOME", cfg)
 	store, err := folders.NewTrackedFolderStore([]byte("test-secret"), filepath.Join(cfg, "lock.json"), folderMarkerFileName)
 	if err != nil {
 		t.Fatal(err)
@@ -28,7 +30,7 @@ func TestAppPrepareSync(t *testing.T) {
 		t.Fatal(err)
 	}
 	vault := filepath.Join(usb, usbvault.VaultFileName)
-	if err := usbvault.InitTape(vault, "test-password"); err != nil {
+	if err := usbvault.InitializeWithPC(vault, "test-password", usbvault.PCRecord{HWID: [16]byte{1}}); err != nil {
 		t.Fatal(err)
 	}
 	header, err := usbvault.ReadHeader(vault)
@@ -52,7 +54,9 @@ func TestAppPrepareSync(t *testing.T) {
 	if _, err := app.PrepareSync(); !errors.Is(err, ErrPCNotAuthorized) {
 		t.Fatalf("ожидался отказ без авторизации, получено %v", err)
 	}
-	app.authState = USBAuthState{Authorized: true, DriveRoot: usb, vaultSalt: header.Salt}
+	app.currentPC = &pc.PCInfo{RawFingerprint: [16]byte{1}}
+	app.probe = func() medium { return observe(usb, 1) }
+	app.poll(true)
 	preview, err := app.PrepareSync()
 	if err != nil {
 		t.Fatal(err)
@@ -61,23 +65,23 @@ func TestAppPrepareSync(t *testing.T) {
 		!preview.MetadataOnly || len(preview.Plan.Operations) != 1 || preview.Plan.Operations[0].Action != syncengine.Upload {
 		t.Fatalf("неверный предпросмотр: %+v", preview)
 	}
-	if _, err := app.ApplySync(""); !errors.Is(err, syncengine.ErrStalePlan) {
+	if _, err := app.ApplySync("", false); !errors.Is(err, syncengine.ErrStalePlan) {
 		t.Fatalf("пустой ID: %v", err)
 	}
 	next, err := app.PrepareSync()
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := app.ApplySync(preview.PlanID); !errors.Is(err, syncengine.ErrStalePlan) {
+	if _, err := app.ApplySync(preview.PlanID, false); !errors.Is(err, syncengine.ErrStalePlan) {
 		t.Fatalf("ID предыдущего плана: %v", err)
 	}
-	if _, err := app.ApplySync(next.PlanID); !errors.Is(err, syncengine.ErrMetadataOnly) {
-		t.Fatalf("нет полной копии: %v", err)
+	if _, err := app.ApplySync(next.PlanID, false); err != nil {
+		t.Fatalf("первая полная копия: %v", err)
 	}
-	if _, err := app.ApplySync(next.PlanID); !errors.Is(err, syncengine.ErrStalePlan) {
+	if _, err := app.ApplySync(next.PlanID, false); !errors.Is(err, syncengine.ErrStalePlan) {
 		t.Fatalf("повторная попытка: %v", err)
 	}
-	if _, err := app.PushData(); err != nil {
+	if _, err := os.Stat(filepath.Join(usb, defaultUSBDataDir, "new.txt")); err != nil {
 		t.Fatal(err)
 	}
 	if err := os.WriteFile(filepath.Join(local, "new.txt"), []byte("edited"), 0o600); err != nil {
@@ -87,10 +91,10 @@ func TestAppPrepareSync(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if stats, err := app.ApplySync(next.PlanID); err != nil || stats.Updated != 1 {
+	if stats, err := app.ApplySync(next.PlanID, false); err != nil || stats.Updated != 1 {
 		t.Fatalf("применение плана: %+v, %v", stats, err)
 	}
-	if _, err := app.ApplySync(next.PlanID); !errors.Is(err, syncengine.ErrStalePlan) {
+	if _, err := app.ApplySync(next.PlanID, false); !errors.Is(err, syncengine.ErrStalePlan) {
 		t.Fatalf("повторное применение: %v", err)
 	}
 	if err := os.WriteFile(filepath.Join(local, "second.txt"), []byte("second"), 0o600); err != nil {

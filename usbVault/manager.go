@@ -11,6 +11,16 @@ import (
 
 // InitTape создаёт новый бинарный файл (42 байта заголовка) с мастер-паролем.
 func InitTape(vaultPath, password string) error {
+	return initialize(vaultPath, password, nil)
+}
+
+// InitializeWithPC writes a new registry as one record set. Exclusive creation
+// prevents a repeated click or a second app instance from resetting the tape.
+func InitializeWithPC(vaultPath, password string, pc PCRecord) error {
+	return initialize(vaultPath, password, &pc)
+}
+
+func initialize(vaultPath, password string, pc *PCRecord) error {
 	if strings.TrimSpace(password) == "" {
 		return errors.New("пароль не может быть пустым")
 	}
@@ -27,12 +37,37 @@ func InitTape(vaultPath, password string) error {
 		PCCount:  0,
 	}
 
+	if pc != nil {
+		hdr.PCCount = 1
+	}
 	rawHeader := marshalHeader(hdr)
-	return writeFileAtomic(vaultPath, rawHeader[:])
+	data := rawHeader[:]
+	if pc != nil {
+		raw := marshalRecord(*pc)
+		data = append(data, raw[:]...)
+	}
+	f, err := os.OpenFile(vaultPath, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0600)
+	if errors.Is(err, os.ErrExist) {
+		return ErrAlreadyInitialized
+	}
+	if err != nil {
+		return err
+	}
+	if _, err = f.Write(data); err == nil {
+		err = f.Sync()
+	}
+	return errors.Join(err, f.Close())
 }
 
 // LoadAllRecords считывает заголовок и все 192-байтовые ячейки зарегистрированных ПК.
 func LoadAllRecords(vaultPath string) (Header, []PCRecord, error) {
+	info, err := os.Lstat(vaultPath)
+	if err != nil {
+		return Header{}, nil, err
+	}
+	if !info.Mode().IsRegular() || info.Size() > HeaderSize+65536*RecordSize {
+		return Header{}, nil, ErrCorruptedTape
+	}
 	data, err := os.ReadFile(vaultPath)
 	if err != nil {
 		return Header{}, nil, err
@@ -92,6 +127,14 @@ func RegisterPC(vaultPath, password string, rec PCRecord) error {
 		}
 	}
 
+	// Password verification can outlast a device swap.
+	current, err := ReadHeader(vaultPath)
+	if err != nil {
+		return err
+	}
+	if current != hdr || hdr.PCCount >= 65536 {
+		return ErrCorruptedTape
+	}
 	hdr.PCCount++
 	rawHdr := marshalHeader(hdr)
 	rawRec := marshalRecord(rec)

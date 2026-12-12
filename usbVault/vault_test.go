@@ -157,7 +157,12 @@ func TestUTF8TruncationAndCorruptedHeader(t *testing.T) {
 	}
 
 	// Проверка некорректного размера ленты
-	_ = InitTape(vaultPath, "12345")
+	if err := os.Remove(vaultPath); err != nil {
+		t.Fatal(err)
+	}
+	if err := InitTape(vaultPath, "12345"); err != nil {
+		t.Fatal(err)
+	}
 	f, _ := os.OpenFile(vaultPath, os.O_APPEND|os.O_WRONLY, 0o600)
 	_, _ = f.Write(bytes.Repeat([]byte{0xFF}, 10))
 	_ = f.Close()
@@ -209,5 +214,28 @@ func BenchmarkVerifyPasswordArgon2id(b *testing.B) {
 		if !VerifyPassword(hdr, password) {
 			b.Fatal("пароль не подошёл")
 		}
+	}
+}
+
+func TestRepeatedInitializationLeavesRegistryIntact(t *testing.T) {
+	path := filepath.Join(t.TempDir(), VaultFileName)
+	pc := PCRecord{HWID: [16]byte{5}, Model: "PC1"}
+	if err := InitializeWithPC(path, "password", pc); err != nil {
+		t.Fatal(err)
+	}
+	before, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := InitTape(path, "different"); err != ErrAlreadyInitialized {
+		t.Fatal(err)
+	}
+	after, err := os.ReadFile(path)
+	if err != nil || !bytes.Equal(before, after) {
+		t.Fatal("registry replaced", err)
+	}
+	h, records, err := LoadAllRecords(path)
+	if err != nil || h.PCCount != 1 || records[0] != pc {
+		t.Fatal(err)
 	}
 }

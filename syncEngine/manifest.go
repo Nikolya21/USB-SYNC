@@ -2,6 +2,7 @@ package syncEngine
 
 import (
 	"bytes"
+	"crypto/sha256"
 	"encoding/binary"
 	"errors"
 	"io"
@@ -40,7 +41,21 @@ func readManifest(filePath string) (*Manifest, error) {
 	if len(data) < manifestHeaderSize {
 		return nil, ErrInvalidManifest
 	}
-	if string(data[0:4]) != manifestMagic || data[20] > 1 {
+	// USB2 has a SHA-256 footer and supports explicit directory entries.
+	// Accept old USBM snapshots as input but never silently downgrade USB2.
+	v2 := string(data[:4]) == "USB2"
+	if v2 {
+		if len(data) < manifestHeaderSize+sha256.Size || data[21] != 2 {
+			return nil, ErrInvalidManifest
+		}
+		body := data[:len(data)-sha256.Size]
+		sum := sha256.Sum256(body)
+		if !bytes.Equal(sum[:], data[len(body):]) {
+			return nil, ErrCorruptedEntries
+		}
+		data = body
+	}
+	if (!v2 && (string(data[:4]) != manifestMagic || data[21] != 0)) || data[20] > 1 || data[22] != 0 || data[23] != 0 {
 		return nil, ErrInvalidManifest
 	}
 
@@ -75,7 +90,13 @@ func readManifest(filePath string) (*Manifest, error) {
 			return nil, ErrCorruptedEntries
 		}
 		entry.RelPath = string(pathBytes)
-		if _, exists := entries[entry.RelPath]; exists {
+		if v2 && entry.Size == -1 {
+			if entry.ContentHash != directoryHash || entry.ModTimeUnix != 0 {
+				return nil, ErrCorruptedEntries
+			}
+			entry = directory(entry.RelPath)
+		}
+		if _, exists := entries[entry.RelPath]; exists || entry.Size < 0 || !validPath(entry.RelPath) {
 			return nil, ErrCorruptedEntries
 		}
 		entries[entry.RelPath] = entry
@@ -96,14 +117,18 @@ func readManifest(filePath string) (*Manifest, error) {
 // SaveManifest атомарно записывает бинарный манифест на диск.
 func SaveManifest(filePath string, m *Manifest) error {
 	keys := make([]string, 0, len(m.Entries))
-	for k := range m.Entries {
+	for k, entry := range m.Entries {
+		if entry.RelPath != k || entry.Size < 0 || !validPath(k) {
+			return ErrPath
+		}
 		keys = append(keys, k)
 	}
 	sort.Strings(keys)
 
 	var buf bytes.Buffer
 	var hdr [manifestHeaderSize]byte
-	copy(hdr[0:4], manifestMagic)
+	copy(hdr[0:4], "USB2")
+	hdr[21] = 2
 	binary.LittleEndian.PutUint64(hdr[4:12], uint64(m.ScanTimeUnix))
 	binary.LittleEndian.PutUint32(hdr[12:16], m.Revision)
 	binary.LittleEndian.PutUint32(hdr[16:20], uint32(len(keys)))
@@ -116,7 +141,14 @@ func SaveManifest(filePath string, m *Manifest) error {
 	for _, k := range keys {
 		e := m.Entries[k]
 		buf.Write(e.ContentHash[:])
-		binary.LittleEndian.PutUint64(meta[0:8], uint64(e.Size))
+		size := uint64(e.Size)
+		if e.Directory {
+			if e != directory(k) {
+				return ErrInvalidManifest
+			}
+			size = ^uint64(0)
+		}
+		binary.LittleEndian.PutUint64(meta[0:8], size)
 		binary.LittleEndian.PutUint64(meta[8:16], uint64(e.ModTimeUnix))
 		binary.LittleEndian.PutUint16(meta[16:18], uint16(len(e.RelPath)))
 		buf.Write(meta[:])
@@ -126,6 +158,8 @@ func SaveManifest(filePath string, m *Manifest) error {
 	if err := os.MkdirAll(filepath.Dir(filePath), 0o700); err != nil {
 		return err
 	}
+	sum := sha256.Sum256(buf.Bytes())
+	buf.Write(sum[:])
 	return writeBytesAtomic(filePath, buf.Bytes())
 }
 

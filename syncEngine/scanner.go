@@ -3,6 +3,7 @@ package syncEngine
 import (
 	"context"
 	"crypto/sha256"
+	"fmt"
 	"io"
 	"io/fs"
 	"os"
@@ -21,6 +22,16 @@ func ScanDirectory(
 	previousEntries map[string]FileEntry,
 	lastScanUnixNano int64,
 ) (map[string]FileEntry, error) {
+	return scan(ctx, rootDir, previousEntries, lastScanUnixNano, false)
+}
+
+// The legacy mirror only understands files. The reviewed planner also tracks
+// directory presence, independent of timestamp and child count.
+func scanWorkspace(ctx context.Context, dir string) (tree, error) {
+	return scan(ctx, dir, nil, 0, true)
+}
+
+func scan(ctx context.Context, rootDir string, previousEntries tree, lastScanUnixNano int64, includeDirs bool) (tree, error) {
 	result := make(map[string]FileEntry)
 	cleanRoot := filepath.Clean(rootDir)
 
@@ -32,9 +43,39 @@ func ScanDirectory(
 			return err
 		}
 
+		if fullPath == cleanRoot {
+			return nil
+		}
 		name := d.Name()
+		if includeDirs {
+			rel, err := filepath.Rel(cleanRoot, fullPath)
+			if err != nil {
+				return err
+			}
+			path := filepath.ToSlash(rel)
+			info, err := d.Info()
+			if err != nil {
+				return err
+			}
+			if link(info) {
+				return fmt.Errorf("%w: %s", ErrPath, path)
+			}
+			if (path == FolderMarkerName || path == ManifestFileName) && info.Mode().IsRegular() {
+				return nil
+			}
+			if !validPath(path) {
+				return fmt.Errorf("%w: %s", ErrPath, path)
+			}
+			if info.IsDir() {
+				result[path] = directory(path)
+				return nil
+			}
+			if !info.Mode().IsRegular() {
+				return fmt.Errorf("%w: %s", ErrPath, path)
+			}
+		}
 		// Игнорируем служебные файлы приложения и временные файлы атомарной записи
-		if name == ManifestFileName || name == FolderMarkerName || strings.HasPrefix(name, ".tmp-") {
+		if name == ManifestFileName || name == FolderMarkerName || !includeDirs && strings.HasPrefix(name, ".tmp-") {
 			if d.IsDir() {
 				return filepath.SkipDir
 			}

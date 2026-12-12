@@ -1,4 +1,4 @@
-//go:build windows
+//go:build windows || integration
 
 package main
 
@@ -11,8 +11,6 @@ import (
 
 	pcModel "usb-sync/pcStorage"
 	usbvault "usb-sync/usbVault"
-
-	"github.com/wailsapp/wails/v2/pkg/runtime"
 )
 
 const usbAuthEventName = "usb:auth_status"
@@ -27,6 +25,7 @@ type RegisteredPCItem struct {
 
 type USBAuthState struct {
 	vaultSalt     [16]byte
+	volume        medium
 	Connected     bool               `json:"connected"`
 	Status        string             `json:"status"` // "disconnected", "uninitialized", "password_required", "authorized", "error"
 	Authorized    bool               `json:"authorized"`
@@ -42,34 +41,17 @@ func (a *App) GetUSBAuthState() USBAuthState {
 	return a.authState
 }
 
-func (a *App) refreshUSBAuthState(connected bool) {
-	state := a.evaluateUSBAuthState(connected)
-
-	a.mu.Lock()
-	a.authState = state
-	a.mu.Unlock()
-
-	if a.ctx != nil {
-		runtime.EventsEmit(a.ctx, usbAuthEventName, state)
+func (a *App) evaluateUSBAuthState(device medium) USBAuthState {
+	if device.Multiple {
+		return USBAuthState{Connected: true, Status: "error", Error: "Подключено несколько USB-томов. Оставьте только накопитель проекта."}
 	}
-}
-
-func (a *App) evaluateUSBAuthState(connected bool) USBAuthState {
-	if !connected {
-		return USBAuthState{
-			Connected: false,
-			Status:    "disconnected",
-		}
+	usbRoot := device.Root
+	if usbRoot == "" {
+		return USBAuthState{Status: "disconnected"}
 	}
-
-	usbRoot, ok := findRemovableDriveRoot()
-	if !ok {
-		return USBAuthState{
-			Connected: false,
-			Status:    "disconnected",
-		}
+	if device.Status == "invalid" {
+		return USBAuthState{Connected: true, Status: "error", DriveRoot: usbRoot, Error: "Том или реестр ПК недоступен. Проверьте устройство."}
 	}
-
 	pc, err := a.ensureCurrentPC()
 	if err != nil {
 		return USBAuthState{
@@ -83,10 +65,10 @@ func (a *App) evaluateUSBAuthState(connected bool) USBAuthState {
 	modelName := formatPCModel(pc)
 	vaultPath := filepath.Join(usbRoot, usbvault.VaultFileName)
 
-	if _, err := os.Stat(vaultPath); errors.Is(err, os.ErrNotExist) {
+	if device.Status == "new" {
 		return USBAuthState{
 			Connected: true,
-			Status:    "uninitialized",
+			Status:    "uninitialized", volume: device,
 			PCModel:   modelName,
 			DriveRoot: usbRoot,
 		}
@@ -102,13 +84,8 @@ func (a *App) evaluateUSBAuthState(connected bool) USBAuthState {
 			Error:     err.Error(),
 		}
 	}
-	if hdr.Status == usbvault.StatusUninitialized {
-		return USBAuthState{
-			Connected: true,
-			Status:    "uninitialized",
-			PCModel:   modelName,
-			DriveRoot: usbRoot,
-		}
+	if hdr != device.Header {
+		return USBAuthState{Connected: true, Status: "error", Error: "Содержимое реестра изменилось. Подключите накопитель заново."}
 	}
 
 	foundIdx := -1
@@ -122,20 +99,18 @@ func (a *App) evaluateUSBAuthState(connected bool) USBAuthState {
 	if foundIdx == -1 {
 		return USBAuthState{
 			Connected: true,
-			Status:    "password_required",
+			Status:    "password_required", volume: device,
 			PCModel:   modelName,
 			DriveRoot: usbRoot,
 		}
 	}
 
-	if currentFolder := a.currentTrackedFolderPath(); currentFolder != "" && currentFolder != records[foundIdx].FolderPath {
-		if updateErr := usbvault.UpdatePCFolderPath(vaultPath, foundIdx, currentFolder); updateErr == nil {
-			records[foundIdx].FolderPath = currentFolder
-		}
-	}
-
 	items := make([]RegisteredPCItem, 0, len(records))
 	for i, r := range records {
+		folder := ""
+		if r.HWID == pc.RawFingerprint {
+			folder = a.currentTrackedFolderPath()
+		}
 		model := r.Model
 		if model == "" {
 			model = "Неизвестный ПК"
@@ -144,13 +119,13 @@ func (a *App) evaluateUSBAuthState(connected bool) USBAuthState {
 			Index:      i,
 			Model:      model,
 			HWID:       hex.EncodeToString(r.HWID[:]),
-			FolderPath: r.FolderPath,
+			FolderPath: folder,
 			IsCurrent:  r.HWID == pc.RawFingerprint,
 		})
 	}
 
 	return USBAuthState{
-		vaultSalt:     hdr.Salt,
+		vaultSalt: hdr.Salt, volume: device,
 		Connected:     true,
 		Status:        "authorized",
 		Authorized:    true,
@@ -160,74 +135,64 @@ func (a *App) evaluateUSBAuthState(connected bool) USBAuthState {
 	}
 }
 
-// InitVaultPassword создаёт 42-байтовый заголовок ленты с мастер-паролем и регистрирует первый ПК.
-func (a *App) InitVaultPassword(password string) error {
+func (a *App) InitVaultPassword(password string) error  { return a.register(password, true) }
+func (a *App) AuthorizeCurrentPC(password string) error { return a.register(password, false) }
+
+func (a *App) register(password string, create bool) error {
 	if strings.TrimSpace(password) == "" {
 		return errors.New("пароль не может быть пустым")
 	}
-	if !a.usbConnected.Load() {
+	a.mediaMu.Lock()
+	defer a.mediaMu.Unlock()
+	state := a.GetUSBAuthState()
+	if !a.usbConnected.Load() || a.probe == nil || state.DriveRoot == "" || a.probe() != state.volume {
 		return ErrUSBDisconnected
 	}
-
-	usbRoot, ok := findRemovableDriveRoot()
-	if !ok {
-		return ErrUSBDisconnected
+	if create && state.Status != "uninitialized" {
+		return usbvault.ErrAlreadyInitialized
 	}
-
+	if !create && state.Status != "password_required" {
+		return ErrPCNotAuthorized
+	}
+	a.mu.Lock()
+	if a.busy {
+		a.mu.Unlock()
+		return ErrOperationBusy
+	}
+	a.busy = true
+	a.mu.Unlock()
+	defer func() { a.mu.Lock(); a.busy = false; a.mu.Unlock() }()
 	pc, err := a.ensureCurrentPC()
 	if err != nil {
 		return err
 	}
-
-	vaultPath := filepath.Join(usbRoot, usbvault.VaultFileName)
-	if err := usbvault.InitTape(vaultPath, password); err != nil {
-		return err
+	path := filepath.Join(state.DriveRoot, usbvault.VaultFileName)
+	rec := usbvault.PCRecord{HWID: pc.RawFingerprint, Model: formatPCModel(pc)}
+	if create {
+		if _, err := os.Lstat(filepath.Join(state.DriveRoot, defaultUSBDataDir)); err == nil {
+			return errors.New("на USB уже есть папка проекта без реестра. Сохраните данные и восстановите исходный реестр")
+		} else if !os.IsNotExist(err) {
+			return err
+		}
+		err = usbvault.InitializeWithPC(path, password, rec)
+	} else {
+		err = usbvault.RegisterPC(path, password, rec)
 	}
-
-	rec := usbvault.PCRecord{
-		HWID:       pc.RawFingerprint,
-		Model:      formatPCModel(pc),
-		FolderPath: a.currentTrackedFolderPath(),
-	}
-	if err := usbvault.RegisterPC(vaultPath, password, rec); err != nil {
-		return err
-	}
-
-	a.refreshUSBAuthState(true)
-	return nil
-}
-
-// AuthorizeCurrentPC регистрирует незнакомый ПК в ленте после проверки мастер-пароля.
-func (a *App) AuthorizeCurrentPC(password string) error {
-	if strings.TrimSpace(password) == "" {
-		return errors.New("пароль не может быть пустым")
-	}
-	if !a.usbConnected.Load() {
-		return ErrUSBDisconnected
-	}
-
-	usbRoot, ok := findRemovableDriveRoot()
-	if !ok {
-		return ErrUSBDisconnected
-	}
-
-	pc, err := a.ensureCurrentPC()
 	if err != nil {
 		return err
 	}
-
-	vaultPath := filepath.Join(usbRoot, usbvault.VaultFileName)
-	rec := usbvault.PCRecord{
-		HWID:       pc.RawFingerprint,
-		Model:      formatPCModel(pc),
-		FolderPath: a.currentTrackedFolderPath(),
+	a.media = a.probe()
+	next := a.evaluateUSBAuthState(a.media)
+	a.mu.Lock()
+	a.authState = next
+	a.mu.Unlock()
+	a.usbConnected.Store(next.Connected && !a.media.Multiple)
+	if a.notify != nil {
+		a.notify(next)
 	}
-
-	if err := usbvault.RegisterPC(vaultPath, password, rec); err != nil {
-		return err
+	if !next.Authorized {
+		return ErrUSBDisconnected
 	}
-
-	a.refreshUSBAuthState(true)
 	return nil
 }
 

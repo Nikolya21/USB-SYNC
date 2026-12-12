@@ -1,4 +1,4 @@
-//go:build windows
+//go:build windows || integration
 
 package main
 
@@ -15,9 +15,14 @@ import (
 	"github.com/wailsapp/wails/v2/pkg/runtime"
 )
 
+const folderMarkerFileName = ".usb_sync_folder.json"
+
 const defaultUSBDataDir = ".usb_sync_data"
 
 type FolderLinkInfo struct {
+	Recovery      bool   `json:"recovery"`
+	Blocked       string `json:"blocked,omitempty"`
+	FirstDownload bool   `json:"first_download"`
 	Locked        bool   `json:"locked"`
 	LocalPath     string `json:"local_path,omitempty"`
 	USBFolderPath string `json:"usb_folder_path,omitempty"`
@@ -49,8 +54,24 @@ func (a *App) GetFolderLinkInfo() FolderLinkInfo {
 			info.USBFolderPath = usbPath
 			if header, err := a.authorizedVault(usbRoot); err == nil {
 				if path, err := baseManifestPath(header, a.folderStore.FolderID()); err == nil {
-					_, err := os.Stat(path)
-					info.NeedsBase = errors.Is(err, os.ErrNotExist)
+					paths := syncengine.Paths{Local: info.LocalPath, USB: usbPath, Base: path}
+					if err := checkVaultBinding(path); err != nil {
+						info.Blocked = err.Error()
+						return info
+					}
+					info.Recovery = paths.CanRecover()
+					if !info.Recovery {
+						if err := paths.Check(); err != nil {
+							info.Blocked = err.Error()
+							return info
+						}
+						base, err := syncengine.LoadBaseManifest(path)
+						info.NeedsBase = errors.Is(err, syncengine.ErrBaseManifestNotFound)
+						if err != nil && !info.NeedsBase {
+							info.Blocked = err.Error()
+						}
+						info.FirstDownload = err == nil && base.Revision == 0
+					}
 				}
 			}
 			if remote, err := syncengine.LoadManifest(filepath.Join(usbPath, syncengine.ManifestFileName)); err == nil {
@@ -90,9 +111,13 @@ func (a *App) SelectAndLockFolder() (FolderLinkInfo, error) {
 			return FolderLinkInfo{}, err
 		}
 	} else {
-		selectedDir, err = runtime.OpenDirectoryDialog(a.ctx, runtime.OpenDialogOptions{
-			Title: "Выберите папку на ПК для отслеживания и синхронизации с флешкой",
-		})
+		if a.chooseFolder != nil {
+			selectedDir, err = a.chooseFolder()
+		} else {
+			selectedDir, err = runtime.OpenDirectoryDialog(a.ctx, runtime.OpenDialogOptions{
+				Title: "Выберите папку на ПК для отслеживания и синхронизации с флешкой",
+			})
+		}
 		if err != nil {
 			return FolderLinkInfo{}, err
 		}
@@ -106,12 +131,29 @@ func (a *App) SelectAndLockFolder() (FolderLinkInfo, error) {
 		return FolderLinkInfo{}, err
 	}
 
+	if same, err := filepath.Rel(usbRoot, selectedDir); err == nil && filepath.IsLocal(same) {
+		return FolderLinkInfo{}, errors.New("выберите локальную папку за пределами USB")
+	}
 	setup := func(folderID string) error {
 		basePath, err := baseManifestPath(header, folderID)
 		if err != nil {
 			return err
 		}
-		return syncengine.InitializeBaseManifest(ctx, selectedDir, usbDir, basePath)
+		if err := checkVaultBinding(basePath); err != nil {
+			return err
+		}
+		if _, err := a.authorizedVault(usbRoot); err != nil {
+			return err
+		}
+		paths := syncengine.Paths{Local: selectedDir, USB: usbDir, Base: basePath}
+		if err := paths.Check(); err != nil {
+			return err
+		}
+		if err := syncengine.InitializeBaseManifest(ctx, selectedDir, usbDir, basePath); err != nil {
+			return err
+		}
+		_, err = a.authorizedVault(usbRoot)
+		return err
 	}
 	if locked {
 		err = setup(a.folderStore.FolderID())
@@ -122,8 +164,6 @@ func (a *App) SelectAndLockFolder() (FolderLinkInfo, error) {
 		return FolderLinkInfo{}, err
 	}
 
-	// Обновление авторизации также сохраняет путь в записи текущего ПК.
-	a.refreshUSBAuthState(true)
 	return a.GetFolderLinkInfo(), nil
 }
 
@@ -137,7 +177,7 @@ func (a *App) ensureCurrentPC() (*pcModel.PCInfo, error) {
 	if pc := a.getCurrentPC(); pc != nil {
 		return pc, nil
 	}
-	collected, err := pcModel.CollectPCInfo()
+	collected, err := collectPCInfo()
 	if err != nil {
 		return nil, fmt.Errorf("не удалось определить HWID ПК: %w", err)
 	}
@@ -152,4 +192,31 @@ func (a *App) currentTrackedFolderPath() string {
 		return ""
 	}
 	return a.folderStore.LastPath()
+}
+
+// One local folder belongs to a single vault. A different USB must not
+// silently acquire the user's workspace when the drive letter is reused.
+func checkVaultBinding(base string) error {
+	folder := filepath.Dir(base)
+	vault := filepath.Dir(folder)
+	root := filepath.Dir(vault)
+	dirs, err := os.ReadDir(root)
+	if os.IsNotExist(err) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	for _, d := range dirs {
+		if !d.IsDir() || d.Name() == filepath.Base(vault) {
+			continue
+		}
+		other := filepath.Join(root, d.Name(), filepath.Base(folder))
+		if _, err := os.Lstat(other); err == nil {
+			return errors.New("эта папка уже связана с другим USB. Подключите исходный накопитель")
+		} else if !os.IsNotExist(err) {
+			return err
+		}
+	}
+	return nil
 }

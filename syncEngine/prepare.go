@@ -35,13 +35,23 @@ func PrepareSync(ctx context.Context, localDir, usbDir, basePath, executable str
 		return nil, ErrRemoteBehindBase
 	}
 
+	inferParents(base.Entries)
+	inferParents(remote.Entries)
 	// Редактор может сохранить размер и время файла при замене содержимого.
 	local := &Manifest{ScanTimeUnix: time.Now().UnixNano()}
-	local.Entries, err = ScanDirectory(ctx, localDir, nil, 0)
+	local.Entries, err = scanWorkspace(ctx, localDir)
 	if err != nil {
 		return nil, fmt.Errorf("сканирование папки ПК: %w", err)
 	}
-	plan, err := BuildSyncPlanCPP(ctx, executable, ThreeWayRequest{
+	if base.Revision == 0 && len(base.Entries) == 0 && remote.Revision > 0 {
+		if remote.MetadataOnly {
+			return nil, ErrMetadataOnly
+		}
+		if len(local.Entries) > 0 {
+			return nil, errors.New("перед первым получением файлов переместите новые файлы из выбранной папки в другую папку")
+		}
+	}
+	plan, err := planTree(ctx, executable, ThreeWayRequest{
 		Base: base.Entries, Local: local.Entries, Remote: remote.Entries,
 	})
 	if err != nil {
@@ -68,6 +78,10 @@ func PrepareSync(ctx context.Context, localDir, usbDir, basePath, executable str
 		case DeleteRemote:
 			delete(prepared.Target, op.Path)
 		}
+	}
+	if conflict := invalidParent(prepared.Target); conflict != "" {
+		prepared.Plan = ThreeWayPlan{Operations: []PlannedChange{}, Conflicts: []PlanConflict{{Path: conflict, Kind: "file_directory"}}}
+		prepared.Target = nil
 	}
 	return prepared, nil
 }

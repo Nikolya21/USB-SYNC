@@ -4,8 +4,12 @@ package main
 
 import (
 	"fmt"
+	"os"
 	"syscall"
 	"unsafe"
+
+	"golang.org/x/sys/windows"
+	pcModel "usb-sync/pcStorage"
 )
 
 const (
@@ -111,7 +115,34 @@ func isUSBDrive(letter rune) bool {
 	return desc.BusType == busTypeUsb
 }
 
-func detectUSB() bool {
-	_, ok := findRemovableDriveRoot()
-	return ok
+func collectPCInfo() (*pcModel.PCInfo, error) { return pcModel.CollectPCInfo() }
+
+func detectMedia() medium {
+	mask, err := windows.GetLogicalDrives()
+	if err != nil {
+		return medium{}
+	}
+	var root string
+	for letter := 'A'; letter <= 'Z'; letter++ {
+		if mask&(1<<(letter-'A')) == 0 || !isUSBDrive(letter) {
+			continue
+		}
+		name := fmt.Sprintf("%c:\\", letter)
+		if _, err := os.Stat(name); err != nil {
+			continue
+		}
+		if root != "" {
+			return medium{Multiple: true}
+		}
+		root = name
+	}
+	if root == "" {
+		return medium{}
+	}
+	ptr, _ := windows.UTF16PtrFromString(root)
+	var serial uint32
+	if err := windows.GetVolumeInformation(ptr, nil, 0, &serial, nil, nil, nil, 0); err != nil {
+		return medium{Root: root, Status: "invalid"}
+	}
+	return observe(root, serial)
 }

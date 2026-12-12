@@ -28,6 +28,7 @@ const (
 )
 
 type FileEntry struct {
+	Directory   bool
 	RelPath     string   // Относительный путь с прямыми слешами '/' (например, "docs/2026/plan.docx")
 	ContentHash [32]byte // SHA-256 содержимого файла
 	Size        int64    // Размер в байтах

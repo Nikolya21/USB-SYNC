@@ -140,9 +140,19 @@ func TestApplyChangeAfterScan(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	p := &PreparedSync{Remote: &Manifest{Entries: map[string]FileEntry{}}, Target: target}
+	base := filepath.Join(t.TempDir(), "state.bin")
+	empty := &Manifest{Entries: map[string]FileEntry{}, Revision: 1}
+	target["docs"] = directory("docs")
+	if err := SaveBaseManifest(base, empty); err != nil {
+		t.Fatal(err)
+	}
+	p := &PreparedSync{Base: empty, Local: &Manifest{Entries: target}, Remote: empty, Target: target, Plan: ThreeWayPlan{Operations: []PlannedChange{{"docs", Upload}, {"docs/file", Upload}}}}
 	upload := func() error {
-		return p.applyChange(ctx, local, usb, PlannedChange{"docs/file", Upload}, &SyncStats{})
+		if err := SaveManifest(filepath.Join(usb, ManifestFileName), empty); err != nil {
+			t.Fatal(err)
+		}
+		_, err := p.Apply(ctx, local, usb, base, "", nil)
+		return err
 	}
 	writeTestFile(t, src, "later", time.Time{})
 	if err := upload(); !errors.Is(err, ErrStalePlan) {

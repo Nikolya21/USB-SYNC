@@ -24,7 +24,7 @@ func TestInitialBaseTwoPCs(t *testing.T) {
 		t.Fatal(err)
 	}
 	remote, err := readManifest(remotePath)
-	if err != nil || !remote.MetadataOnly || remote.Revision != 1 || len(remote.Entries) != 1 {
+	if err != nil || !remote.MetadataOnly || remote.Revision != 1 || len(remote.Entries) != 2 || !remote.Entries["docs"].Directory {
 		t.Fatalf("первичная публикация: %+v, %v", remote, err)
 	}
 	if files, err := os.ReadDir(usb); err != nil || len(files) != 1 {
@@ -123,7 +123,7 @@ func TestInitialBaseExistingUSB(t *testing.T) {
 		t.Fatal(err)
 	}
 	base, err := LoadBaseManifest(basePath)
-	if err != nil || base.Revision != 7 || len(base.Entries) != 1 ||
+	if err != nil || base.Revision != 7 || len(base.Entries) != 2 || !base.Entries["docs"].Directory ||
 		base.Entries[path].ContentHash != entries[path].ContentHash {
 		t.Fatalf("неверная начальная база: %+v, %v", base, err)
 	}

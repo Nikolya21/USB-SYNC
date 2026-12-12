@@ -30,13 +30,16 @@ func InitializeBaseManifest(ctx context.Context, localDir, usbDir, basePath stri
 		return err
 	}
 	start := time.Now().UnixNano()
-	local, err := ScanDirectory(ctx, localDir, nil, 0)
+	local, err := scanWorkspace(ctx, localDir)
 	if err != nil {
 		return err
 	}
+	if !first {
+		inferParents(remote.Entries)
+	}
 	if first || !remote.MetadataOnly {
 		// В старом режиме манифест был лишь кешем. Проверяем реальные файлы.
-		physical, err := ScanDirectory(ctx, usbDir, nil, 0)
+		physical, err := scanWorkspace(ctx, usbDir)
 		if err != nil {
 			return err
 		}
@@ -48,6 +51,16 @@ func InitializeBaseManifest(ctx context.Context, localDir, usbDir, basePath stri
 				return err
 			}
 		}
+	}
+	// Revision zero is an explicit first download, never a set of deletions.
+	if !first && len(local) == 0 && len(remote.Entries) > 0 {
+		if remote.MetadataOnly {
+			return ErrMetadataOnly
+		}
+		if remote.Revision == 0 {
+			return ErrInvalidManifest
+		}
+		return SaveBaseManifest(basePath, &Manifest{Revision: 0, ScanTimeUnix: start, Entries: local})
 	}
 	if err := compareInitialFiles(local, remote.Entries); err != nil {
 		return err
@@ -69,7 +82,7 @@ func InitializeBaseManifest(ctx context.Context, localDir, usbDir, basePath stri
 func compareInitialFiles(files, expected map[string]FileEntry) error {
 	for path, entry := range expected {
 		actual, ok := files[path]
-		if !ok || actual.Size != entry.Size || actual.ContentHash != entry.ContentHash {
+		if !ok || !same(actual, entry) {
 			return fmt.Errorf("%w: %s", ErrInitialMismatch, path)
 		}
 	}

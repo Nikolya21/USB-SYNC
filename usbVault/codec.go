@@ -20,7 +20,7 @@ func marshalHeader(h Header) [HeaderSize]byte {
 
 func unmarshalHeader(buf [HeaderSize]byte) (Header, error) {
 	var h Header
-	if string(buf[0:4]) != magicBytes {
+	if string(buf[0:4]) != magicBytes || buf[4] != StatusInitialized || buf[5] != 0 {
 		return h, ErrInvalidHeader
 	}
 	h.Status = buf[4]

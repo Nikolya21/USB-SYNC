@@ -1,4 +1,4 @@
-//go:build windows
+//go:build windows || integration
 
 package main
 
@@ -24,19 +24,6 @@ func (a *App) abortActiveTask() {
 		a.cancelTask()
 		a.cancelTask = nil
 	}
-}
-
-func (a *App) runGuardedOperation(name string, work func(ctx context.Context) (syncengine.SyncStats, error)) (syncengine.SyncStats, error) {
-	if a.folderStore == nil || !a.folderStore.IsLocked() {
-		return syncengine.SyncStats{}, ErrFolderNotLinked
-	}
-	ctx, finish, err := a.beginUSBTask()
-	if err != nil {
-		return syncengine.SyncStats{}, err
-	}
-	defer finish()
-	fmt.Printf("Старт операции: %s\n", name)
-	return work(ctx)
 }
 
 func (a *App) beginUSBTask() (context.Context, func(), error) {
@@ -90,14 +77,25 @@ func (a *App) authorizedVault(usbRoot string) (usbvault.Header, error) {
 	if usbRoot == "" || state.DriveRoot != usbRoot || !state.Authorized {
 		return usbvault.Header{}, ErrPCNotAuthorized
 	}
-	header, err := usbvault.ReadHeader(filepath.Join(usbRoot, usbvault.VaultFileName))
+	if a.probe == nil || a.probe() != state.volume {
+		return usbvault.Header{}, ErrUSBDisconnected
+	}
+	header, records, err := usbvault.LoadAllRecords(filepath.Join(usbRoot, usbvault.VaultFileName))
 	if err != nil {
 		return usbvault.Header{}, err
 	}
 	if header.Salt != state.vaultSalt {
 		return usbvault.Header{}, ErrPCNotAuthorized
 	}
-	return header, nil
+	pc := a.getCurrentPC()
+	if pc != nil {
+		for _, record := range records {
+			if record.HWID == pc.RawFingerprint {
+				return header, nil
+			}
+		}
+	}
+	return usbvault.Header{}, ErrPCNotAuthorized
 }
 
 type syncPaths struct {
@@ -125,21 +123,14 @@ func (a *App) linkedSyncPaths(ctx context.Context) (syncPaths, error) {
 	if err != nil {
 		return syncPaths{}, err
 	}
+	if err := checkVaultBinding(basePath); err != nil {
+		return syncPaths{}, err
+	}
 	return syncPaths{usbRoot, localDir, usbDir, basePath}, nil
 }
 
-func (a *App) syncLinkedFolder(ctx context.Context, push bool) (syncengine.SyncStats, error) {
-	paths, err := a.linkedSyncPaths(ctx)
-	if err != nil {
-		return syncengine.SyncStats{}, err
-	}
-	cachePath := filepath.Join(filepath.Dir(paths.basePath), "local_cache.bin")
-	manifestPath := filepath.Join(paths.usbDir, syncengine.ManifestFileName)
-	src, dst := paths.localDir, paths.usbDir
-	if !push {
-		src, dst = dst, src
-	}
-	return syncengine.SyncFoldersWithBase(ctx, src, dst, cachePath, manifestPath, paths.basePath, push)
+func (p syncPaths) destinations() syncengine.Paths {
+	return syncengine.Paths{Local: p.localDir, USB: p.usbDir, Base: p.basePath}
 }
 
 type preparedSession struct {
@@ -149,6 +140,11 @@ type preparedSession struct {
 }
 
 type SyncPreview struct {
+	Directories    []string                `json:"directories,omitempty"`
+	Bytes          int64                   `json:"bytes"`
+	Deletes        int                     `json:"deletes"`
+	Publish        bool                    `json:"publish"`
+	FirstDownload  bool                    `json:"first_download"`
 	PlanID         string                  `json:"plan_id,omitempty"`
 	BaseRevision   uint32                  `json:"base_revision"`
 	RemoteRevision uint32                  `json:"remote_revision"`
@@ -167,6 +163,9 @@ func (a *App) PrepareSync() (SyncPreview, error) {
 	if err != nil {
 		return SyncPreview{}, err
 	}
+	if err := paths.destinations().Check(); err != nil {
+		return SyncPreview{}, err
+	}
 	exe := os.Getenv("SYNC_CORE_EXE")
 	if exe == "" {
 		appPath, err := os.Executable()
@@ -178,6 +177,13 @@ func (a *App) PrepareSync() (SyncPreview, error) {
 	prepared, err := syncengine.PrepareSync(ctx, paths.localDir, paths.usbDir, paths.basePath, exe)
 	if err != nil {
 		return SyncPreview{}, err
+	}
+	var summary syncengine.Summary
+	if len(prepared.Plan.Conflicts) == 0 {
+		summary, err = syncengine.Inspect(ctx, paths.destinations(), prepared)
+		if err != nil {
+			return SyncPreview{}, err
+		}
 	}
 	// За время сканирования на той же букве диска мог появиться другой USB.
 	current, err := a.linkedSyncPaths(ctx)
@@ -196,7 +202,15 @@ func (a *App) PrepareSync() (SyncPreview, error) {
 	if err := ctx.Err(); err != nil {
 		return SyncPreview{}, err
 	}
-	if len(prepared.Plan.Operations) > 0 {
+	if summary.UpdateBase {
+		preview.Plan.Operations = summary.Operations
+		for _, op := range summary.Operations {
+			if prepared.Target[op.Path].Directory || prepared.Base.Entries[op.Path].Directory {
+				preview.Directories = append(preview.Directories, op.Path)
+			}
+		}
+		preview.Bytes, preview.Deletes, preview.Publish = summary.Bytes, summary.Deletes, summary.Publish
+		preview.FirstDownload = prepared.Base.Revision == 0
 		var id [16]byte
 		if _, err := rand.Read(id[:]); err != nil {
 			return SyncPreview{}, err
@@ -208,13 +222,13 @@ func (a *App) PrepareSync() (SyncPreview, error) {
 }
 
 // ApplySync принимает только одноразовый ID. Пути и операции берутся из PrepareSync.
-func (a *App) ApplySync(planID string) (syncengine.SyncStats, error) {
+func (a *App) ApplySync(planID string, confirmDeletes bool) (syncengine.Result, error) {
 	if planID == "" {
-		return syncengine.SyncStats{}, syncengine.ErrStalePlan
+		return syncengine.Result{}, syncengine.ErrStalePlan
 	}
 	ctx, finish, session, err := a.startUSBTask(planID)
 	if err != nil {
-		return syncengine.SyncStats{}, err
+		return syncengine.Result{}, err
 	}
 	defer finish()
 	paths := session.paths
@@ -228,20 +242,35 @@ func (a *App) ApplySync(planID string) (syncengine.SyncStats, error) {
 		}
 		return nil
 	}
-	cachePath := filepath.Join(filepath.Dir(paths.basePath), "local_cache.bin")
-	return session.sync.Apply(ctx, paths.localDir, paths.usbDir, paths.basePath, cachePath, checkBinding)
+	return syncengine.Apply(ctx, paths.destinations(), session.sync, confirmDeletes, checkBinding)
 }
 
-// PushData — кнопка «Влить данные» (ПК -> Флешка)
-func (a *App) PushData() (syncengine.SyncStats, error) {
-	return a.runGuardedOperation("Влить данные", func(ctx context.Context) (syncengine.SyncStats, error) {
-		return a.syncLinkedFolder(ctx, true)
-	})
+func (a *App) DiscardSync(planID string) {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	if a.prepared != nil && a.prepared.id == planID {
+		a.prepared = nil
+	}
 }
 
-// PullData — кнопка «Получить» (Флешка -> ПК)
-func (a *App) PullData() (syncengine.SyncStats, error) {
-	return a.runGuardedOperation("Получить", func(ctx context.Context) (syncengine.SyncStats, error) {
-		return a.syncLinkedFolder(ctx, false)
+func (a *App) RecoverSync() error {
+	ctx, finish, err := a.beginUSBTask()
+	if err != nil {
+		return err
+	}
+	defer finish()
+	paths, err := a.linkedSyncPaths(ctx)
+	if err != nil {
+		return err
+	}
+	return syncengine.Recover(ctx, paths.destinations(), func() error {
+		current, err := a.linkedSyncPaths(ctx)
+		if err != nil {
+			return err
+		}
+		if current != paths {
+			return syncengine.ErrStalePlan
+		}
+		return nil
 	})
 }

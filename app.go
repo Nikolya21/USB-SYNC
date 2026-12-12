@@ -1,4 +1,4 @@
-//go:build windows
+//go:build windows || integration
 
 package main
 
@@ -8,12 +8,9 @@ import (
 	"fmt"
 	"sync"
 	"sync/atomic"
-	"time"
 
 	"usb-sync/folders"
 	pcModel "usb-sync/pcStorage"
-
-	"github.com/wailsapp/wails/v2/pkg/runtime"
 )
 
 var (
@@ -28,12 +25,17 @@ type App struct {
 	usbConnected atomic.Bool
 	folderStore  *folders.TrackedFolderStore
 
-	mu         sync.Mutex
-	busy       bool
-	cancelTask context.CancelFunc
-	prepared   *preparedSession
-	currentPC  *pcModel.PCInfo
-	authState  USBAuthState
+	mediaMu      sync.Mutex
+	media        medium
+	probe        func() medium
+	notify       func(USBAuthState)
+	chooseFolder func() (string, error)
+	mu           sync.Mutex
+	busy         bool
+	cancelTask   context.CancelFunc
+	prepared     *preparedSession
+	currentPC    *pcModel.PCInfo
+	authState    USBAuthState
 }
 
 func NewApp(folderStore *folders.TrackedFolderStore) *App {
@@ -45,10 +47,10 @@ func NewApp(folderStore *folders.TrackedFolderStore) *App {
 	}
 }
 
-func (a *App) OnStartup(ctx context.Context) {
+func (a *App) onStartup(ctx context.Context) {
 	a.ctx = ctx
 
-	if pc, err := pcModel.CollectPCInfo(); err == nil {
+	if pc, err := collectPCInfo(); err == nil {
 		a.mu.Lock()
 		a.currentPC = pc
 		a.mu.Unlock()
@@ -56,18 +58,16 @@ func (a *App) OnStartup(ctx context.Context) {
 		fmt.Printf("ошибка сбора информации о ПК: %v\n", err)
 	}
 
-	watchCtx, cancel := context.WithCancel(ctx)
-	a.cancelWatch = cancel
-
-	initial := detectUSB()
-	a.usbConnected.Store(initial)
-	runtime.EventsEmit(a.ctx, usbEventName, initial)
-	a.refreshUSBAuthState(initial)
-
-	go a.watchUSB(watchCtx, 400*time.Millisecond)
+	a.startWatching(ctx)
 }
 
-func (a *App) OnShutdown(ctx context.Context) {
+func (a *App) preventClose(_ context.Context) bool {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	return a.busy
+}
+
+func (a *App) onShutdown(ctx context.Context) {
 	if a.cancelWatch != nil {
 		a.cancelWatch()
 	}

@@ -48,6 +48,8 @@ func TestPlannerInvalidResponse(t *testing.T) {
 		`{"version":2,"operations":[],"conflicts":[]}`,
 		`{"version":1,"operations":[{"action":"upload","path":"../a"}],"conflicts":[]}`,
 		`{"version":1,"operations":[{"action":"unknown","path":"a"}],"conflicts":[]}`,
+		`{"version":1,"operations":[{"action":"delete_local","path":"a"}],"conflicts":[]}`,
+		`{"version":1,"operations":[{"action":"download","path":"a"}],"conflicts":[]}`,
 		`{"version":1,"operations":[{"action":"upload","path":"a"},{"action":"upload","path":"a"}],"conflicts":[]}`,
 		`{"version":1,"operations":[{"action":"upload","path":"a"}],"conflicts":[{"path":"a","kind":"both_created"}]}`,
 	} {

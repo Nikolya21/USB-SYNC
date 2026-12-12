@@ -40,18 +40,29 @@ func (a *App) runGuardedOperation(name string, work func(ctx context.Context) (s
 }
 
 func (a *App) beginUSBTask() (context.Context, func(), error) {
+	ctx, finish, _, err := a.startUSBTask("")
+	return ctx, finish, err
+}
+
+// Проверка ID и изъятие плана выполняются под одной блокировкой с захватом USB.
+func (a *App) startUSBTask(planID string) (context.Context, func(), *preparedSession, error) {
 	if !a.usbConnected.Load() {
-		return nil, nil, ErrUSBDisconnected
+		return nil, nil, nil, ErrUSBDisconnected
 	}
 
 	a.mu.Lock()
 	if !a.authState.Authorized {
 		a.mu.Unlock()
-		return nil, nil, ErrPCNotAuthorized
+		return nil, nil, nil, ErrPCNotAuthorized
 	}
 	if a.busy {
 		a.mu.Unlock()
-		return nil, nil, ErrOperationBusy
+		return nil, nil, nil, ErrOperationBusy
+	}
+	session := a.prepared
+	if planID != "" && (session == nil || session.id != planID) {
+		a.mu.Unlock()
+		return nil, nil, nil, syncengine.ErrStalePlan
 	}
 	taskCtx, cancel := context.WithCancel(a.ctx)
 	a.prepared = nil
@@ -69,9 +80,9 @@ func (a *App) beginUSBTask() (context.Context, func(), error) {
 
 	if !a.usbConnected.Load() {
 		finish()
-		return nil, nil, ErrUSBDisconnected
+		return nil, nil, nil, ErrUSBDisconnected
 	}
-	return taskCtx, finish, nil
+	return taskCtx, finish, session, nil
 }
 
 func (a *App) authorizedVault(usbRoot string) (usbvault.Header, error) {
@@ -194,6 +205,31 @@ func (a *App) PrepareSync() (SyncPreview, error) {
 		a.prepared = &preparedSession{id: preview.PlanID, paths: paths, sync: prepared}
 	}
 	return preview, nil
+}
+
+// ApplySync принимает только одноразовый ID. Пути и операции берутся из PrepareSync.
+func (a *App) ApplySync(planID string) (syncengine.SyncStats, error) {
+	if planID == "" {
+		return syncengine.SyncStats{}, syncengine.ErrStalePlan
+	}
+	ctx, finish, session, err := a.startUSBTask(planID)
+	if err != nil {
+		return syncengine.SyncStats{}, err
+	}
+	defer finish()
+	paths := session.paths
+	checkBinding := func() error {
+		current, err := a.linkedSyncPaths(ctx)
+		if err != nil {
+			return err
+		}
+		if current != paths {
+			return syncengine.ErrStalePlan
+		}
+		return nil
+	}
+	cachePath := filepath.Join(filepath.Dir(paths.basePath), "local_cache.bin")
+	return session.sync.Apply(ctx, paths.localDir, paths.usbDir, paths.basePath, cachePath, checkBinding)
 }
 
 // PushData — кнопка «Влить данные» (ПК -> Флешка)

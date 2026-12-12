@@ -36,6 +36,10 @@ const selectFolderBtn = document.getElementById("selectFolderBtn");
 const initBaseBtn = document.getElementById("initBaseBtn");
 const previewBtn = document.getElementById("previewBtn");
 const syncPreview = document.getElementById("syncPreview");
+const previewTitle = document.getElementById("previewTitle");
+const previewNote = document.getElementById("previewNote");
+const closePreviewBtn = document.getElementById("closePreviewBtn");
+const applySyncBtn = document.getElementById("applySyncBtn");
 const previewRevisions = document.getElementById("previewRevisions");
 const previewMessage = document.getElementById("previewMessage");
 const previewGroups = document.getElementById("previewGroups");
@@ -341,7 +345,15 @@ unlockPasswordForm.addEventListener("submit", async (event) => {
   }
 });
 
-// 3. Предпросмотр не вызывает PushData и PullData.
+// 3. Предпросмотр и применение одноразового плана.
+let previewPlanID = "";
+
+function setPreviewPlan(id) {
+  previewPlanID = id;
+  applySyncBtn.hidden = !id;
+  applySyncBtn.disabled = !id;
+}
+
 const conflictReasons = {
   both_created: "На ПК и USB созданы разные файлы с одним именем.",
   both_modified: "Файл изменён и на ПК, и на USB.",
@@ -387,7 +399,7 @@ function addPreviewGroup(title, entries, tone) {
   previewGroups.appendChild(group);
 }
 
-function renderPreview({ base_revision, remote_revision, metadata_only, plan }) {
+function renderPreview({ plan_id, base_revision, remote_revision, metadata_only, plan }) {
   const { operations, conflicts } = plan;
   previewRevisions.textContent = `База ПК · ${base_revision}　/　Ревизия USB · ${remote_revision}` +
       (metadata_only ? "　/　На USB только снимок" : "");
@@ -407,10 +419,23 @@ function renderPreview({ base_revision, remote_revision, metadata_only, plan }) 
     ["upload", "Отправить на USB", "upload"],
     ["download", "Получить с USB", "success"],
     ["delete_local", "Удалить с ПК", "danger"],
-    ["delete_remote", "Удалить из снимка USB", "danger"],
+    ["delete_remote", metadata_only ? "Удалить из снимка USB" : "Удалить с USB", "danger"],
   ];
   for (const [action, title, tone] of groups) {
     addPreviewGroup(title, operations.filter(item => item.action === action), tone);
+  }
+  if (metadata_only) {
+    previewNote.textContent = "Для применения нужна полная копия на USB.";
+  } else if (!plan_id) {
+    previewNote.textContent = "Нет идентификатора плана. Повторите проверку.";
+  } else {
+    const deletions = operations.filter(op =>
+        op.action === "delete_local" || op.action === "delete_remote").length;
+    if (deletions) {
+      previewNote.textContent = `К удалению — ${deletions}`;
+      previewNote.dataset.tone = "warning";
+    }
+    setPreviewPlan(plan_id);
   }
 }
 
@@ -421,6 +446,11 @@ previewBtn.addEventListener("click", async () => {
   syncBusy = true;
   updateSyncButtons();
   previewBtn.textContent = "Проверяем изменения…";
+  setPreviewPlan("");
+  previewTitle.textContent = "План синхронизации";
+  previewTitle.dataset.tone = "";
+  previewNote.textContent = "";
+  previewNote.dataset.tone = "";
   previewRevisions.textContent = "";
   previewGroups.replaceChildren();
   previewMessage.dataset.tone = "";
@@ -436,6 +466,43 @@ previewBtn.addEventListener("click", async () => {
     }
   } finally {
     previewBtn.textContent = "Проверить изменения";
+    syncBusy = false;
+    updateSyncButtons();
+  }
+});
+
+syncPreview.addEventListener("cancel", event => {
+  if (closePreviewBtn.disabled) event.preventDefault();
+});
+
+applySyncBtn.addEventListener("click", async () => {
+  if (!syncPreview.open || syncBusy || !previewPlanID) return;
+  const planID = previewPlanID;
+  setPreviewPlan("");
+  syncBusy = true;
+  updateSyncButtons();
+  closePreviewBtn.disabled = true;
+  previewMessage.textContent = "Применяем изменения…";
+  previewNote.textContent = "Не отключайте USB до завершения синхронизации.";
+  previewNote.dataset.tone = "warning";
+  try {
+    const stats = await window.go.main.App.ApplySync(planID);
+    if (!syncPreview.open) return;
+    previewTitle.textContent = "Синхронизация завершена";
+    previewTitle.dataset.tone = "success";
+    previewMessage.textContent = `Создано — ${stats.created} · Обновлено — ${stats.updated} · Удалено — ${stats.deleted}`;
+    previewNote.textContent = "";
+  } catch (err) {
+    if (!syncPreview.open) return;
+    previewTitle.textContent = "Синхронизация не завершена";
+    previewTitle.dataset.tone = "danger";
+    previewMessage.textContent = String(err);
+    previewNote.textContent = "Уже выполненные операции не отменяются.";
+  } finally {
+    previewGroups.replaceChildren();
+    previewRevisions.textContent = "";
+    closePreviewBtn.disabled = false;
+    if (syncPreview.open) closePreviewBtn.focus();
     syncBusy = false;
     updateSyncButtons();
   }

@@ -142,10 +142,21 @@ func (r ThreeWayRequest) decodePlan(data []byte) (ThreeWayPlan, error) {
 		if !checkPath(op.Path) {
 			return ThreeWayPlan{}, fmt.Errorf("неожиданный или повторный путь: %q", op.Path)
 		}
+		src, dst := r.Local, r.Remote
 		switch op.Action {
-		case Upload, Download, DeleteLocal, DeleteRemote:
+		case Upload, DeleteRemote:
+		case Download, DeleteLocal:
+			src, dst = r.Remote, r.Local
 		default:
 			return ThreeWayPlan{}, fmt.Errorf("неизвестное действие: %q", op.Action)
+		}
+		// Нельзя перезаписывать или удалять независимую правку получателя.
+		base, hadBase := r.Base[op.Path]
+		current, exists := dst[op.Path]
+		_, hasSource := src[op.Path]
+		copying := op.Action == Upload || op.Action == Download
+		if hasSource != copying || exists != hadBase || current.ContentHash != base.ContentHash {
+			return ThreeWayPlan{}, fmt.Errorf("операция не соответствует снимкам: %q", op.Path)
 		}
 	}
 	for _, conflict := range plan.Conflicts {

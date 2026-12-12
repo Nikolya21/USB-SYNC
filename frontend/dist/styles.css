@@ -620,8 +620,17 @@ body {
   padding: 12px 20px;
   display: flex;
   align-items: center;
-  justify-content: space-between;
-  gap: 14px;
+  justify-content: flex-end;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+
+#previewNote {
+  margin-right: auto;
+}
+
+#previewNote:empty {
+  display: none;
 }
 
 .preview-footer button {
@@ -629,6 +638,11 @@ body {
   flex-shrink: 0;
   white-space: nowrap;
   padding: 8px 18px;
+}
+
+@media (max-width: 580px) {
+  #previewNote { flex-basis: 100%; }
+  .preview-footer button { flex-grow: 1; }
 }
 
 @media (max-height: 640px) {

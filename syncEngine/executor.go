@@ -167,6 +167,10 @@ func orderOperations(ops []SyncOperation) []SyncOperation {
 // copyFileStreamAtomic потоково копирует файл порциями по 32 КБ во временный файл,
 // синхронизирует на диск и атомарно заменяет целевой файл.
 func copyFileStreamAtomic(ctx context.Context, srcPath, dstPath string, modTimeUnix int64) error {
+	return copyFileChecked(ctx, srcPath, dstPath, modTimeUnix, nil)
+}
+
+func copyFileChecked(ctx context.Context, srcPath, dstPath string, modTimeUnix int64, beforeReplace func(string) error) error {
 	dstFolder := filepath.Dir(dstPath)
 	if err := os.MkdirAll(dstFolder, 0o700); err != nil {
 		return err
@@ -223,6 +227,11 @@ func copyFileStreamAtomic(ctx context.Context, srcPath, dstPath string, modTimeU
 		_ = os.Chtimes(tmpName, t, t)
 	}
 
+	if beforeReplace != nil {
+		if err := beforeReplace(tmpName); err != nil {
+			return err
+		}
+	}
 	if err := os.Rename(tmpName, dstPath); err != nil {
 		return err
 	}

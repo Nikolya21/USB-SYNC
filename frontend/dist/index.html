@@ -160,8 +160,9 @@
   </header>
   <div id="previewGroups" tabindex="0" role="region" aria-label="Изменения файлов"></div>
   <form method="dialog" class="preview-footer">
-    <span>Только просмотр. Файлы не изменены.</span>
-    <button class="btn-secondary" autofocus>Закрыть</button>
+    <span id="previewNote"></span>
+    <button id="closePreviewBtn" class="btn-secondary" autofocus>Закрыть</button>
+    <button type="button" id="applySyncBtn" class="btn-primary" hidden disabled>Применить изменения</button>
   </form>
 </dialog>
 

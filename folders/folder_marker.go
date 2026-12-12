@@ -121,6 +121,12 @@ func (s *TrackedFolderStore) LastPath() string {
 // LockInitialFolder фиксирует выбранную локальную папку, связывает её с папкой на флешке
 // и создаёт в локальной папке зашифрованный и подписанный маркер .usb_sync_folder.json.
 func (s *TrackedFolderStore) LockInitialFolder(ctx context.Context, dirPath, usbRoot, usbSubdir string) (string, error) {
+	return s.LockInitialFolderWithSetup(ctx, dirPath, usbRoot, usbSubdir, nil)
+}
+
+// LockInitialFolderWithSetup проверяет и подготавливает исходный снимок до фиксации папки.
+// setup вызывается под блокировкой и не должен обращаться к этому хранилищу.
+func (s *TrackedFolderStore) LockInitialFolderWithSetup(ctx context.Context, dirPath, usbRoot, usbSubdir string, setup func(folderID string) error) (string, error) {
 	if err := ctx.Err(); err != nil {
 		return "", err
 	}
@@ -158,6 +164,11 @@ func (s *TrackedFolderStore) LockInitialFolder(ctx context.Context, dirPath, usb
 		return "", err
 	}
 	folderID := hex.EncodeToString(idBytes)
+	if setup != nil {
+		if err := setup(folderID); err != nil {
+			return "", err
+		}
+	}
 
 	markerPath := filepath.Join(absDir, s.markerName)
 	payload := markerPayload{

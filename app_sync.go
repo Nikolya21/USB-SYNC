@@ -6,10 +6,10 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"os"
 	"path/filepath"
 
 	syncengine "usb-sync/syncEngine"
+	usbvault "usb-sync/usbVault"
 )
 
 var ErrFolderNotLinked = errors.New("сначала выберите папку на ПК для отслеживания")
@@ -24,94 +24,105 @@ func (a *App) abortActiveTask() {
 }
 
 func (a *App) runGuardedOperation(name string, work func(ctx context.Context) (syncengine.SyncStats, error)) (syncengine.SyncStats, error) {
-	var empty syncengine.SyncStats
-
-	if !a.usbConnected.Load() {
-		return empty, ErrUSBDisconnected
-	}
-	if !a.GetUSBAuthState().Authorized {
-		return empty, ErrPCNotAuthorized
-	}
 	if a.folderStore == nil || !a.folderStore.IsLocked() {
-		return empty, ErrFolderNotLinked
+		return syncengine.SyncStats{}, ErrFolderNotLinked
+	}
+	ctx, finish, err := a.beginUSBTask()
+	if err != nil {
+		return syncengine.SyncStats{}, err
+	}
+	defer finish()
+	fmt.Printf("Старт операции: %s\n", name)
+	return work(ctx)
+}
+
+func (a *App) beginUSBTask() (context.Context, func(), error) {
+	if !a.usbConnected.Load() {
+		return nil, nil, ErrUSBDisconnected
 	}
 
 	a.mu.Lock()
+	if !a.authState.Authorized {
+		a.mu.Unlock()
+		return nil, nil, ErrPCNotAuthorized
+	}
 	if a.busy {
 		a.mu.Unlock()
-		return empty, ErrOperationBusy
+		return nil, nil, ErrOperationBusy
 	}
 	taskCtx, cancel := context.WithCancel(a.ctx)
 	a.busy = true
 	a.cancelTask = cancel
 	a.mu.Unlock()
 
-	defer func() {
+	finish := func() {
 		cancel()
 		a.mu.Lock()
 		a.busy = false
 		a.cancelTask = nil
 		a.mu.Unlock()
-	}()
+	}
 
 	if !a.usbConnected.Load() {
-		return empty, ErrUSBDisconnected
+		finish()
+		return nil, nil, ErrUSBDisconnected
 	}
-
-	fmt.Printf("Старт операции: %s\n", name)
-	return work(taskCtx)
+	return taskCtx, finish, nil
 }
 
-func (a *App) resolveSyncPaths() (localDir, usbDir, cachePath, usbManifestPath string, err error) {
-	usbRoot, ok := findRemovableDriveRoot()
-	if !ok {
-		return "", "", "", "", ErrUSBDisconnected
+func (a *App) authorizedVault(usbRoot string) (usbvault.Header, error) {
+	state := a.GetUSBAuthState()
+	if usbRoot == "" || state.DriveRoot != usbRoot || !state.Authorized {
+		return usbvault.Header{}, ErrPCNotAuthorized
 	}
-
-	localDir = a.folderStore.LastPath()
-	usbDir, err = a.folderStore.ResolveUSBFolderPath(usbRoot)
+	header, err := usbvault.ReadHeader(filepath.Join(usbRoot, usbvault.VaultFileName))
 	if err != nil {
-		return "", "", "", "", err
+		return usbvault.Header{}, err
 	}
+	if header.Salt != state.vaultSalt {
+		return usbvault.Header{}, ErrPCNotAuthorized
+	}
+	return header, nil
+}
 
-	cfgDir, err := os.UserConfigDir()
+func (a *App) syncLinkedFolder(ctx context.Context, push bool) (syncengine.SyncStats, error) {
+	var empty syncengine.SyncStats
+	usbRoot := a.GetUSBAuthState().DriveRoot
+	localDir := a.folderStore.LastPath()
+	if err := a.folderStore.VerifyFolder(ctx, localDir); err != nil {
+		return empty, err
+	}
+	usbDir, err := a.folderStore.ResolveUSBFolderPath(usbRoot)
 	if err != nil {
-		return "", "", "", "", err
+		return empty, err
 	}
-
-	cachePath = filepath.Join(cfgDir, "USB-SYNC", "local_cache.bin")
-	usbManifestPath = filepath.Join(usbDir, syncengine.ManifestFileName)
-	return localDir, usbDir, cachePath, usbManifestPath, nil
+	header, err := a.authorizedVault(usbRoot)
+	if err != nil {
+		return empty, err
+	}
+	basePath, err := baseManifestPath(header, a.folderStore.FolderID())
+	if err != nil {
+		return empty, err
+	}
+	cachePath := filepath.Join(filepath.Dir(basePath), "local_cache.bin")
+	manifestPath := filepath.Join(usbDir, syncengine.ManifestFileName)
+	src, dst := localDir, usbDir
+	if !push {
+		src, dst = usbDir, localDir
+	}
+	return syncengine.SyncFoldersWithBase(ctx, src, dst, cachePath, manifestPath, basePath, push)
 }
 
 // PushData — кнопка «Влить данные» (ПК -> Флешка)
 func (a *App) PushData() (syncengine.SyncStats, error) {
 	return a.runGuardedOperation("Влить данные", func(ctx context.Context) (syncengine.SyncStats, error) {
-		localDir, usbDir, cachePath, usbManifestPath, err := a.resolveSyncPaths()
-		if err != nil {
-			return syncengine.SyncStats{}, err
-		}
-
-		if err := a.folderStore.VerifyFolder(ctx, localDir); err != nil {
-			return syncengine.SyncStats{}, err
-		}
-
-		return syncengine.SyncFolders(ctx, localDir, usbDir, cachePath, usbManifestPath, true)
+		return a.syncLinkedFolder(ctx, true)
 	})
 }
 
 // PullData — кнопка «Получить» (Флешка -> ПК)
 func (a *App) PullData() (syncengine.SyncStats, error) {
 	return a.runGuardedOperation("Получить", func(ctx context.Context) (syncengine.SyncStats, error) {
-		localDir, usbDir, cachePath, usbManifestPath, err := a.resolveSyncPaths()
-		if err != nil {
-			return syncengine.SyncStats{}, err
-		}
-
-		if err := a.folderStore.VerifyFolder(ctx, localDir); err != nil {
-			return syncengine.SyncStats{}, err
-		}
-
-		return syncengine.SyncFolders(ctx, usbDir, localDir, cachePath, usbManifestPath, false)
+		return a.syncLinkedFolder(ctx, false)
 	})
 }

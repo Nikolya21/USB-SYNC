@@ -26,6 +26,7 @@ type RegisteredPCItem struct {
 }
 
 type USBAuthState struct {
+	vaultSalt     [16]byte
 	Connected     bool               `json:"connected"`
 	Status        string             `json:"status"` // "disconnected", "uninitialized", "password_required", "authorized", "error"
 	Authorized    bool               `json:"authorized"`
@@ -149,6 +150,7 @@ func (a *App) evaluateUSBAuthState(connected bool) USBAuthState {
 	}
 
 	return USBAuthState{
+		vaultSalt:     hdr.Salt,
 		Connected:     true,
 		Status:        "authorized",
 		Authorized:    true,

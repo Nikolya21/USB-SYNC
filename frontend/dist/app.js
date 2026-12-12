@@ -33,6 +33,8 @@ const registeredPcsList = document.getElementById("registeredPcsList");
 const folderUnlinkedState = document.getElementById("folderUnlinkedState");
 const folderLinkedState = document.getElementById("folderLinkedState");
 const selectFolderBtn = document.getElementById("selectFolderBtn");
+const initBaseBtn = document.getElementById("initBaseBtn");
+const metadataOnlyNote = document.getElementById("metadataOnlyNote");
 const linkedLocalPath = document.getElementById("linkedLocalPath");
 const linkedUsbPath = document.getElementById("linkedUsbPath");
 
@@ -92,7 +94,9 @@ function applyFolderLinkInfo(info) {
   folderLinkedState.classList.toggle("is-hidden", !isLocked);
 
   pushDataBtn.disabled = !isLocked;
-  pullDataBtn.disabled = !isLocked;
+  pullDataBtn.disabled = !isLocked || info.metadata_only;
+  initBaseBtn.classList.toggle("is-hidden", !isLocked || !info.needs_base);
+  metadataOnlyNote.classList.toggle("is-hidden", !isLocked || !info.metadata_only);
 
   if (isLocked) {
     linkedLocalPath.textContent = info.local_path || "—";
@@ -244,24 +248,28 @@ closeUsbRemovedBtn.addEventListener("click", () => {
 closeWrongPasswordBtn.addEventListener("click", hideAlert);
 
 // Выбор локальной папки на ПК и привязка её к папке на флешке
-selectFolderBtn.addEventListener("click", async () => {
+async function initializeFolder(event) {
   hideAlert();
-  hideStatus();
-  selectFolderBtn.disabled = true;
+  showStatus("Проверяем содержимое папки…");
+  const button = event.currentTarget;
+  button.disabled = true;
 
   try {
     const info = await window.go.main.App.SelectAndLockFolder();
     applyFolderLinkInfo(info);
-    showStatus("Папка на ПК зафиксирована и связана с директорией на флешке.");
+    showStatus("Папка согласована. Исходный снимок сохранён на этом ПК.");
   } catch (err) {
+    hideStatus();
     const msg = String(err);
     if (!msg.includes("отменён")) {
       showAlert("Не удалось привязать папку", msg);
     }
   } finally {
-    selectFolderBtn.disabled = false;
+    button.disabled = false;
   }
-});
+}
+selectFolderBtn.addEventListener("click", initializeFolder);
+initBaseBtn.addEventListener("click", initializeFolder);
 
 // 1. Создание мастер-пароля на новой флешке
 setupPasswordForm.addEventListener("submit", async (event) => {
@@ -321,6 +329,7 @@ async function runSyncAction(btn, actionFn, titlePrefix) {
   btn.disabled = true;
   try {
     const stats = await actionFn();
+    await syncFolderLinkState();
     if (stats && typeof stats === "object") {
       showStatus(
           `${titlePrefix}: создано ${stats.created}, обновлено ${stats.updated}, перенесено ${stats.moved}, удалено ${stats.deleted} (без изменений: ${stats.skipped}).`

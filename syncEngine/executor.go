@@ -21,6 +21,11 @@ func SyncFolders(
 	usbManifestPath string,
 	isPush bool,
 ) (SyncStats, error) {
+	return SyncFoldersWithBase(ctx, srcDir, dstDir, cachePath, usbManifestPath, "", isPush)
+}
+
+// SyncFoldersWithBase обновляет общую базу только после успешной записи обоих снимков.
+func SyncFoldersWithBase(ctx context.Context, srcDir, dstDir, cachePath, usbManifestPath, basePath string, isPush bool) (SyncStats, error) {
 	var stats SyncStats
 
 	if err := os.MkdirAll(dstDir, 0o700); err != nil {
@@ -32,9 +37,15 @@ func SyncFolders(
 		localCache = &Manifest{Entries: make(map[string]FileEntry)}
 	}
 
-	usbManifest, err := LoadManifest(usbManifestPath)
+	usbManifest, err := readManifest(usbManifestPath)
 	if err != nil {
+		if !os.IsNotExist(err) || !isPush {
+			return stats, err
+		}
 		usbManifest = &Manifest{Entries: make(map[string]FileEntry)}
+	}
+	if !isPush && usbManifest.MetadataOnly {
+		return stats, ErrMetadataOnly
 	}
 
 	var srcMap, dstMap map[string]FileEntry
@@ -128,6 +139,14 @@ func SyncFolders(
 	}
 	if err := SaveManifest(cachePath, finalSnap); err != nil {
 		return stats, err
+	}
+	if basePath != "" {
+		if err := ctx.Err(); err != nil {
+			return stats, err
+		}
+		if err := SaveBaseManifest(basePath, finalSnap); err != nil {
+			return stats, err
+		}
 	}
 
 	return stats, nil

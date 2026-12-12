@@ -18,25 +18,29 @@ const (
 type Manifest struct {
 	ScanTimeUnix int64
 	Revision     uint32
+	MetadataOnly bool // На USB опубликован исходный снимок без копии файлов.
 	Entries      map[string]FileEntry
 }
 
 // LoadManifest читает бинарный манифест с диска. Если файла ещё нет, возвращает пустой манифест без ошибки.
 func LoadManifest(filePath string) (*Manifest, error) {
+	m, err := readManifest(filePath)
+	if errors.Is(err, os.ErrNotExist) {
+		return &Manifest{Entries: make(map[string]FileEntry)}, nil
+	}
+	return m, err
+}
+
+func readManifest(filePath string) (*Manifest, error) {
 	data, err := os.ReadFile(filePath)
 	if err != nil {
-		if errors.Is(err, os.ErrNotExist) {
-			return &Manifest{
-				Entries: make(map[string]FileEntry),
-			}, nil
-		}
 		return nil, err
 	}
 
 	if len(data) < manifestHeaderSize {
 		return nil, ErrInvalidManifest
 	}
-	if string(data[0:4]) != manifestMagic {
+	if string(data[0:4]) != manifestMagic || data[20] > 1 {
 		return nil, ErrInvalidManifest
 	}
 
@@ -45,6 +49,11 @@ func LoadManifest(filePath string) (*Manifest, error) {
 	count := binary.LittleEndian.Uint32(data[16:20])
 
 	r := bytes.NewReader(data[manifestHeaderSize:])
+	// Проверяем счётчик до выделения памяти под записи из заголовка.
+	const minEntrySize = 32 + 18 // SHA-256 и метаданные без пути
+	if uint64(count) > uint64(r.Len()/minEntrySize) {
+		return nil, ErrCorruptedEntries
+	}
 	entries := make(map[string]FileEntry, count)
 
 	for i := uint32(0); i < count; i++ {
@@ -66,6 +75,9 @@ func LoadManifest(filePath string) (*Manifest, error) {
 			return nil, ErrCorruptedEntries
 		}
 		entry.RelPath = string(pathBytes)
+		if _, exists := entries[entry.RelPath]; exists {
+			return nil, ErrCorruptedEntries
+		}
 		entries[entry.RelPath] = entry
 	}
 
@@ -76,6 +88,7 @@ func LoadManifest(filePath string) (*Manifest, error) {
 	return &Manifest{
 		ScanTimeUnix: scanTime,
 		Revision:     revision,
+		MetadataOnly: data[20] == 1,
 		Entries:      entries,
 	}, nil
 }
@@ -94,6 +107,9 @@ func SaveManifest(filePath string, m *Manifest) error {
 	binary.LittleEndian.PutUint64(hdr[4:12], uint64(m.ScanTimeUnix))
 	binary.LittleEndian.PutUint32(hdr[12:16], m.Revision)
 	binary.LittleEndian.PutUint32(hdr[16:20], uint32(len(keys)))
+	if m.MetadataOnly {
+		hdr[20] = 1 // Ранее зарезервированный байт. У старых полных копий равен нулю.
+	}
 	buf.Write(hdr[:])
 
 	var meta [18]byte

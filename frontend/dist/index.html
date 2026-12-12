@@ -102,7 +102,7 @@
       <div id="folderUnlinkedState" class="folder-box__unlinked">
         <div class="folder-box__title">Отслеживаемая папка не выбрана</div>
         <p class="folder-box__desc">
-          Выберите папку на этом ПК, чтобы связать её с хранилищем на флешке и отслеживать изменения.
+          На новой флешке сохранится только список файлов с их хешами. На другом ПК выберите папку с таким же содержимым.
         </p>
         <button type="button" id="selectFolderBtn" class="btn-primary">
           Выбрать папку для отслеживания
@@ -124,6 +124,12 @@
             <span class="folder-route__path" id="linkedUsbPath">—</span>
           </div>
         </div>
+        <p id="metadataOnlyNote" class="folder-box__desc is-hidden">
+          На USB есть только снимок. Чтобы получать файлы, сначала нажмите «Влить данные» на исходном ПК.
+        </p>
+        <button type="button" id="initBaseBtn" class="btn-secondary is-hidden">
+          Сверить папку и создать исходный снимок
+        </button>
       </div>
     </div>
 

@@ -1,0 +1,16 @@
+Checks: >
+  -*,
+  clang-analyzer-*,
+  bugprone-branch-clone,
+  bugprone-dangling-handle,
+  bugprone-infinite-loop,
+  bugprone-suspicious-semicolon,
+  bugprone-unchecked-optional-access,
+  bugprone-use-after-move,
+  performance-for-range-copy,
+  performance-move-const-arg,
+  performance-unnecessary-copy-initialization,
+  performance-unnecessary-value-param,
+  modernize-use-nullptr
+WarningsAsErrors: '*'
+HeaderFilterRegex: '(^|.*[/\\])sync_core[/\\]include[/\\].*'

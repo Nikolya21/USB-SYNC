@@ -1,0 +1,63 @@
+name: CI
+
+on: [push, pull_request]
+
+permissions:
+  contents: read
+
+jobs:
+  lint:
+    name: Formatting and static analysis
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+
+      - name: Check Go formatting
+        shell: bash
+        run: |
+          files=$(git ls-files -z '*.go' | xargs -0 gofmt -l)
+          if [[ -n "$files" ]]; then
+            echo "Run gofmt -w on these files:"
+            echo "$files"
+            exit 1
+          fi
+
+      - name: Configure C++ with LLVM 18
+        run: >
+          cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
+          -DCMAKE_CXX_COMPILER=clang++-18
+          -DCLANG_FORMAT_EXECUTABLE=clang-format-18
+          -DCMAKE_CXX_CLANG_TIDY=clang-tidy-18
+      - name: Check C++ formatting
+        run: cmake --build build --target format-check
+      - name: Build with clang-tidy
+        run: cmake --build build --parallel 2
+      - name: Run planner and integration tests
+        run: ctest --test-dir build --output-on-failure --no-tests=error
+
+  windows:
+    name: Windows x64
+    runs-on: windows-2022
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+
+      - name: Check all Go packages including Windows code
+        run: go vet ./...
+      - name: Configure C++
+        run: cmake -S . -B build -A x64
+      - name: Build C++
+        run: cmake --build build --config Release --parallel 2
+      - name: Run C++ tests
+        run: ctest --test-dir build -C Release --output-on-failure --no-tests=error -E "^go_planner$"
+      - name: Run all Go tests with the C++ planner
+        run: |
+          $env:SYNC_CORE_EXE = (Resolve-Path 'build/sync_core/Release/sync-core.exe').Path
+          go test -count=1 ./...
